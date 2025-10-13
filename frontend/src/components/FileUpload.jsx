@@ -51,6 +51,9 @@ const FileUpload = ({ onUploadSuccess, selectedFiles: externalSelectedFiles, upl
 
     updateState({ uploading: true })
 
+    let successCount = 0
+    let failCount = 0
+
     for (const file of selectedFiles) {
       try {
         const formData = new FormData()
@@ -60,9 +63,11 @@ const FileUpload = ({ onUploadSuccess, selectedFiles: externalSelectedFiles, upl
 
         await fileAPI.uploadFile(formData)
         toast.success(`${file.name} 上传成功`)
+        successCount++
 
       } catch (error) {
         console.error('上传失败:', error)
+        failCount++
         // 显示更详细的错误信息
         let errorMessage = `${file.name} 上传失败`
         if (error && typeof error === 'object') {
@@ -78,7 +83,18 @@ const FileUpload = ({ onUploadSuccess, selectedFiles: externalSelectedFiles, upl
       }
     }
 
+    // 等待一小段时间确保所有上传完成
+    await new Promise(resolve => setTimeout(resolve, 100))
+
+    // 清空文件列表并重置上传状态
     updateState({ uploading: false, selectedFiles: [] })
+    
+    // 显示上传总结
+    if (successCount > 0) {
+      toast.success(`成功上传 ${successCount} 个文件${failCount > 0 ? `，${failCount} 个失败` : ''}`)
+    }
+    
+    // 通知父组件刷新列表
     onUploadSuccess && onUploadSuccess()
   }
 

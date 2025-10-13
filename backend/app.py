@@ -885,6 +885,7 @@ def get_files():
         
         file_list = []
         current_time = datetime.now()
+        expired_files = []
         
         for file in files:
             # 计算剩余时间
@@ -894,23 +895,40 @@ def get_files():
             # 判断文件是否已过期
             is_expired = total_seconds <= 0
             
-            # 计算剩余时间的显示
+            # 如果文件已过期，自动删除
             if is_expired:
-                remaining_text = "已过期"
-                remaining_days = 0
-                remaining_hours = 0
-                remaining_minutes = 0
-            else:
-                remaining_days = total_seconds // (24 * 3600)
-                remaining_hours = (total_seconds % (24 * 3600)) // 3600
-                remaining_minutes = (total_seconds % 3600) // 60
+                expired_files.append(file)
+                # 标记为已删除
+                file.is_deleted = True
                 
-                if remaining_days > 0:
-                    remaining_text = f"{remaining_days}天"
-                elif remaining_hours > 0:
-                    remaining_text = f"{remaining_hours}小时{remaining_minutes}分钟"
-                else:
-                    remaining_text = f"{remaining_minutes}分钟"
+                # 删除物理文件
+                try:
+                    if os.path.isabs(file.file_path):
+                        file_path = file.file_path
+                    else:
+                        file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), file.file_path)
+                    
+                    file_path = os.path.abspath(file_path)
+                    
+                    if os.path.exists(file_path):
+                        os.remove(file_path)
+                        print(f"自动删除过期文件: {file.original_filename}")
+                except Exception as e:
+                    print(f"删除过期文件时出错: {str(e)}")
+                
+                continue  # 跳过已过期的文件，不添加到返回列表
+            
+            # 计算剩余时间的显示
+            remaining_days = total_seconds // (24 * 3600)
+            remaining_hours = (total_seconds % (24 * 3600)) // 3600
+            remaining_minutes = (total_seconds % 3600) // 60
+            
+            if remaining_days > 0:
+                remaining_text = f"{remaining_days}天"
+            elif remaining_hours > 0:
+                remaining_text = f"{remaining_hours}小时{remaining_minutes}分钟"
+            else:
+                remaining_text = f"{remaining_minutes}分钟"
             
             file_list.append({
                 'id': file.id,
@@ -921,13 +939,24 @@ def get_files():
                 'uploader_name': file.uploader_name,
                 'file_type': file.file_type,
                 'download_url': f'/api/files/{file.id}/download',
-                'is_expired': is_expired,
+                'is_expired': False,  # 已过期的不会出现在列表中
                 'remaining_text': remaining_text,
                 'remaining_days': remaining_days,
                 'remaining_hours': remaining_hours,
                 'remaining_minutes': remaining_minutes,
                 'total_remaining_seconds': max(0, total_seconds)
             })
+        
+        # 提交删除操作
+        if expired_files:
+            session.commit()
+            print(f"自动清理了 {len(expired_files)} 个过期文件")
+            
+            # 通知所有客户端文件已被删除
+            for file in expired_files:
+                socketio.emit('file_deleted', {
+                    'file_id': file.id
+                }, room=file.channel)
         
         return jsonify({'files': file_list})
     
@@ -2280,6 +2309,33 @@ def check_version_from_source(source_type, repo, current_version, current_data):
         raise e
     
     return None
+
+# WebSocket事件处理
+@socketio.on('join_channel')
+def handle_join_channel(data):
+    """处理客户端加入频道"""
+    from flask_socketio import join_room
+    channel = data.get('channel', 'default')
+    join_room(channel)
+    print(f"客户端加入频道: {channel}")
+
+@socketio.on('leave_channel')
+def handle_leave_channel(data):
+    """处理客户端离开频道"""
+    from flask_socketio import leave_room
+    channel = data.get('channel', 'default')
+    leave_room(channel)
+    print(f"客户端离开频道: {channel}")
+
+@socketio.on('connect')
+def handle_connect():
+    """处理客户端连接"""
+    print(f"客户端已连接: {request.sid}")
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    """处理客户端断开连接"""
+    print(f"客户端已断开: {request.sid}")
 
 if __name__ == '__main__':
     # 启动Flask应用

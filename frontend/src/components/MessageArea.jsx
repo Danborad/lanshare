@@ -63,17 +63,111 @@ const MessageArea = ({ messages, onSendMessage }) => {
   // 复制消息到剪贴板
   const copyMessage = async (messageContent, messageId) => {
     try {
-      await navigator.clipboard.writeText(messageContent)
-      setCopiedMessageId(messageId)
-      toast.success('已复制到剪贴板')
+      // 方法1: 尝试使用现代 Clipboard API
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(messageContent)
+        setCopiedMessageId(messageId)
+        toast.success('已复制到剪贴板')
 
-      // 2秒后清除复制状态
-      setTimeout(() => {
-        setCopiedMessageId(null)
-      }, 2000)
+        // 2秒后清除复制状态
+        setTimeout(() => {
+          setCopiedMessageId(null)
+        }, 2000)
+        return
+      }
+
+      // 方法2: 降级方案 - 使用传统的 execCommand
+      const textArea = document.createElement('textarea')
+      textArea.value = messageContent
+      textArea.style.position = 'fixed'
+      textArea.style.top = '-9999px'
+      textArea.style.left = '-9999px'
+      textArea.style.opacity = '0'
+      document.body.appendChild(textArea)
+      
+      textArea.focus()
+      textArea.select()
+      
+      try {
+        const successful = document.execCommand('copy')
+        if (successful) {
+          setCopiedMessageId(messageId)
+          toast.success('已复制到剪贴板')
+          
+          setTimeout(() => {
+            setCopiedMessageId(null)
+          }, 2000)
+        } else {
+          throw new Error('execCommand 复制失败')
+        }
+      } finally {
+        document.body.removeChild(textArea)
+      }
     } catch (error) {
       console.error('复制失败:', error)
-      toast.error('复制失败，请手动选择复制')
+      
+      // 方法3: 最终降级方案 - 创建一个可选择的文本区域
+      try {
+        const messageElement = document.createElement('div')
+        messageElement.textContent = messageContent
+        messageElement.style.position = 'fixed'
+        messageElement.style.top = '50%'
+        messageElement.style.left = '50%'
+        messageElement.style.transform = 'translate(-50%, -50%)'
+        messageElement.style.backgroundColor = 'white'
+        messageElement.style.padding = '20px'
+        messageElement.style.border = '2px solid #ccc'
+        messageElement.style.borderRadius = '8px'
+        messageElement.style.zIndex = '10000'
+        messageElement.style.maxWidth = '80%'
+        messageElement.style.maxHeight = '80%'
+        messageElement.style.overflow = 'auto'
+        messageElement.style.whiteSpace = 'pre-wrap'
+        messageElement.style.wordBreak = 'break-word'
+        
+        const closeBtn = document.createElement('button')
+        closeBtn.textContent = '关闭'
+        closeBtn.style.marginTop = '10px'
+        closeBtn.style.padding = '5px 15px'
+        closeBtn.style.backgroundColor = '#3b82f6'
+        closeBtn.style.color = 'white'
+        closeBtn.style.border = 'none'
+        closeBtn.style.borderRadius = '4px'
+        closeBtn.style.cursor = 'pointer'
+        closeBtn.onclick = () => document.body.removeChild(messageElement)
+        
+        const instruction = document.createElement('p')
+        instruction.textContent = '请手动选择并复制以下文本（Ctrl+C 或 Cmd+C）：'
+        instruction.style.marginBottom = '10px'
+        instruction.style.fontWeight = 'bold'
+        
+        const contentDiv = document.createElement('div')
+        contentDiv.textContent = messageContent
+        contentDiv.style.padding = '10px'
+        contentDiv.style.backgroundColor = '#f3f4f6'
+        contentDiv.style.borderRadius = '4px'
+        contentDiv.style.userSelect = 'text'
+        contentDiv.style.cursor = 'text'
+        
+        messageElement.innerHTML = ''
+        messageElement.appendChild(instruction)
+        messageElement.appendChild(contentDiv)
+        messageElement.appendChild(closeBtn)
+        
+        document.body.appendChild(messageElement)
+        
+        // 选择文本
+        const range = document.createRange()
+        range.selectNodeContents(contentDiv)
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        
+        toast('请手动复制选中的文本', { duration: 3000 })
+      } catch (fallbackError) {
+        console.error('降级方案也失败了:', fallbackError)
+        toast.error('无法复制，请手动选择文本复制')
+      }
     }
   }
 
@@ -151,22 +245,43 @@ const MessageArea = ({ messages, onSendMessage }) => {
   const handleSendFiles = async () => {
     if (selectedFiles.length === 0) return
 
+    const filesToSend = [...selectedFiles] // 创建副本避免状态冲突
+    const fileCount = filesToSend.length
+
     setUploading(true)
     try {
-      for (const file of selectedFiles) {
-        const formData = new FormData()
-        formData.append('file', file)
-        formData.append('channel', currentChannel)
-        formData.append('sender_name', senderName)
-        formData.append('message_content', newMessage.trim() || `发送了文件: ${file.name}`)
+      let successCount = 0
+      
+      for (const file of filesToSend) {
+        try {
+          const formData = new FormData()
+          formData.append('file', file)
+          formData.append('channel', currentChannel)
+          formData.append('sender_name', senderName)
+          formData.append('message_content', newMessage.trim() || `发送了文件: ${file.name}`)
 
-        await messageAPI.sendFileMessage(formData)
+          await messageAPI.sendFileMessage(formData)
+          successCount++
+        } catch (fileError) {
+          console.error(`文件 ${file.name} 发送失败:`, fileError)
+          toast.error(`${file.name} 发送失败`)
+        }
       }
 
+      // 等待一小段时间确保所有文件发送完成
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      // 清空状态
       setSelectedFiles([])
       setNewMessage('')
+      
+      // 刷新消息列表
       onSendMessage && onSendMessage()
-      toast.success(`成功发送 ${selectedFiles.length} 个文件`)
+      
+      // 显示发送结果
+      if (successCount > 0) {
+        toast.success(`成功发送 ${successCount} 个文件${successCount < fileCount ? `，${fileCount - successCount} 个失败` : ''}`)
+      }
 
     } catch (error) {
       console.error('发送文件失败:', error)

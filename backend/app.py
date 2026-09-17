@@ -44,6 +44,10 @@ def check_password_auth():
     """检查密码验证 - 跳过特定端点"""
     path = request.path
     
+    # 跳过健康检查端点
+    if path == '/health':
+        return None
+
     # 跳过静态文件和根路径
     if path == '/' or path == '/index.html' or path.endswith('.html'):
         return None
@@ -54,6 +58,10 @@ def check_password_auth():
     if path == '/manifest.json' or path == '/@vite/client':
         return None
     if path.endswith(('.js', '.css', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.woff', '.woff2', '.ttf', '.json')):
+        return None
+    
+    # 跳过系统公共信息端点（系统信息、版本、二维码等，防止未登录时死循环刷新）
+    if path in ['/api/system/info', '/api/system/version', '/api/system/qrcode']:
         return None
     
     # 跳过设置相关端点（首次设置、状态检查、获取设置等）
@@ -80,9 +88,7 @@ def check_password_auth():
     
     # 检查密码设置
     try:
-        # 使用绝对路径确保找到文件
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        settings_file = os.path.join(current_dir, 'data', 'settings.json')
+        settings_file = Config.SETTINGS_FILE
         
         if not os.path.exists(settings_file):
             # 如果设置文件不存在，创建默认设置（密码禁用）
@@ -564,6 +570,15 @@ def get_all_local_ips():
                 'name': '宿主机IP',
                 'type': 'host'
             })
+            
+        # 1.1 从环境变量获取宿主机IPv6（用于内网穿透/外网直连）
+        host_ipv6 = os.environ.get('HOST_IPV6')
+        if host_ipv6 and host_ipv6 not in [item.get('ip') for item in ips]:
+            ips.append({
+                'ip': host_ipv6,
+                'name': '公网/局域网 IPv6',
+                'type': 'ipv6'
+            })
         
         # 2. 如果在Docker环境中，尝试多种方式获取宿主机IP
         if is_docker:
@@ -730,6 +745,35 @@ def allowed_file(filename):
     # 已取消文件类型限制，允许所有文件
     return True
 
+def make_safe_storage_filename(original_filename):
+    """生成安全的文件存储名，保留扩展名和UUID，避免非ASCII文件名被完全剥离导致报错"""
+    ext = os.path.splitext(original_filename)[1]
+    base_name = os.path.splitext(original_filename)[0]
+    safe_base = secure_filename(base_name)
+    if safe_base:
+        safe_base = safe_base[:50]
+        return f"{uuid.uuid4()}_{safe_base}{ext}"
+    else:
+        return f"{uuid.uuid4()}{ext}"
+
+def read_settings_file():
+    """统一读取设置文件"""
+    settings_file = Config.SETTINGS_FILE
+    if os.path.exists(settings_file):
+        try:
+            with open(settings_file, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"读取设置文件失败: {e}")
+    return {}
+
+def write_settings_file(settings):
+    """统一写入设置文件"""
+    settings_file = Config.SETTINGS_FILE
+    os.makedirs(os.path.dirname(settings_file), exist_ok=True)
+    with open(settings_file, 'w', encoding='utf-8') as f:
+        json.dump(settings, f, indent=2, ensure_ascii=False)
+
 def get_file_type(filename):
     """根据文件扩展名判断文件类型"""
     ext = filename.rsplit('.', 1)[1].lower() if '.' in filename else ''
@@ -826,31 +870,35 @@ def system_info():
         'client_ip': client_ip,  # 返回客户端IP供调试使用
         'docker_env': os.environ.get('DOCKER_CONTAINER', 'false') == 'true',
         'host_ip': os.environ.get('HOST_IP', ''),
+        'host_ipv6': os.environ.get('HOST_IPV6', ''),
         'docker_host_ip': os.environ.get('DOCKER_HOST_IP', '')
     })
 
 @app.route('/api/system/qrcode', methods=['POST'])
 def generate_qrcode():
-    """为指定IP生成二维码"""
-    data = request.get_json()
+    """为指定IP或URL生成二维码，完整支持RFC 3986 IPv6规范与自定义穿透域名"""
+    data = request.get_json() or {}
+    custom_url = data.get('url')
     ip = data.get('ip')
     port = data.get('port', 7070)
     
-    if not ip:
-        return jsonify({'error': 'IP地址不能为空'}), 400
+    if custom_url:
+        url = custom_url
+    elif ip:
+        # IPv6 地址按照规范必须添加中括号 [2408:...]:port
+        if ':' in ip and not ip.startswith('['):
+            url = f"http://[{ip}]:{port}"
+        else:
+            url = f"http://{ip}:{port}"
+    else:
+        return jsonify({'error': '地址不能为空'}), 400
     
-    url = f"http://{ip}:{port}"
-    
-    # 生成二维码
-    qr = qrcode.QRCode(version=1, box_size=10, border=5)
+    # 生成紧凑的高对比度二维码（消除过度粗大的留白外框）
+    qr = qrcode.QRCode(version=1, box_size=8, border=1)
     qr.add_data(url)
     qr.make(fit=True)
     
-    qr_img = qrcode.QRCode(version=1, box_size=10, border=5)
-    qr.add_data(url)
-    qr.make(fit=True)
-    
-    qr_img = qr.make_image(fill_color="black", back_color="white")
+    qr_img = qr.make_image(fill_color="#0f172a", back_color="#ffffff")
     buffered = BytesIO()
     qr_img.save(buffered, format="PNG")
     qr_base64 = base64.b64encode(buffered.getvalue()).decode()
@@ -984,12 +1032,8 @@ def upload_file():
             # 保存原始文件名用于显示
             original_filename = file.filename
             
-            # 生成唯一文件名（用于存储）
-            filename = secure_filename(file.filename)
-            if not filename:
-                return jsonify({'error': '文件名无效'}), 400
-                
-            unique_filename = f"{uuid.uuid4()}_{filename}"
+            # 生成唯一文件名（用于安全存储，支持中文等任意字符）
+            unique_filename = make_safe_storage_filename(original_filename)
             
             # 确保上传目录存在
             upload_folder = app.config['UPLOAD_FOLDER']
@@ -1041,7 +1085,7 @@ def upload_file():
                 
                 socketio.emit('file_uploaded', {
                     'id': file_record.id,
-                    'filename': filename,
+                    'filename': original_filename,
                     'file_size': file_size,
                     'upload_time': int(file_record.upload_time.timestamp() * 1000),  # 返回毫秒时间戳
                     'expire_time': int(file_record.expire_time.timestamp() * 1000),  # 过期时间毫秒时间戳
@@ -1059,7 +1103,7 @@ def upload_file():
                 return jsonify({
                     'message': '文件上传成功',
                     'file_id': file_record.id,
-                    'filename': filename,
+                    'filename': original_filename,
                     'file_size': file_size
                 })
                 
@@ -1096,14 +1140,24 @@ def download_file(file_id):
         if not file_record:
             abort(404)
         
-        if not os.path.exists(file_record.file_path):
-            abort(404)
+        file_path = file_record.file_path
+        if not os.path.isabs(file_path):
+            file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), file_path)
+        file_path = os.path.abspath(file_path)
+
+        if not os.path.exists(file_path):
+            alt_path = os.path.abspath(os.path.join(app.config['UPLOAD_FOLDER'], file_record.filename))
+            if os.path.exists(alt_path):
+                file_path = alt_path
+            else:
+                abort(404)
         
+        mime_type = mimetypes.guess_type(file_record.original_filename)[0] or 'application/octet-stream'
         return send_file(
-            file_record.file_path,
+            file_path,
             as_attachment=True,
             download_name=file_record.original_filename,
-            mimetype=mimetypes.guess_type(file_record.original_filename)[0]
+            mimetype=mime_type
         )
     
     finally:
@@ -1574,12 +1628,8 @@ def send_file_message():
         # 保存原始文件名用于显示
         original_filename = file.filename
         
-        # 生成唯一文件名（用于存储）
-        filename = secure_filename(file.filename)
-        if not filename:
-            return jsonify({'error': '文件名无效'}), 400
-            
-        unique_filename = f"{uuid.uuid4()}_{filename}"
+        # 生成唯一文件名（用于安全存储，支持中文等任意字符）
+        unique_filename = make_safe_storage_filename(original_filename)
         
         # 确保上传目录存在
         upload_folder = app.config['UPLOAD_FOLDER']
@@ -1667,6 +1717,18 @@ def delete_message(message_id):
         message_record.is_deleted = True
         session.commit()
         
+        # 如果是文件消息，删除对应的磁盘物理文件
+        if message_record.message_type == 'file' and message_record.file_path:
+            try:
+                target_path = message_record.file_path
+                if not os.path.isabs(target_path):
+                    target_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), target_path)
+                target_path = os.path.abspath(target_path)
+                if os.path.exists(target_path):
+                    os.remove(target_path)
+            except Exception as e:
+                print(f"删除聊天物理文件失败: {e}")
+        
         # 通知所有客户端
         socketio.emit('message_deleted', {
             'message_id': message_id
@@ -1684,16 +1746,12 @@ def get_channels():
     session = Session()
     
     try:
-        # 从settings.json中读取频道列表
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
+        # 从设置中读取频道列表
+        settings = read_settings_file()
         channels = ['default']
-        
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
-                saved_channels = settings.get('channels', [])
-                if isinstance(saved_channels, list):
-                    channels = list(set(['default'] + saved_channels))
+        saved_channels = settings.get('channels', [])
+        if isinstance(saved_channels, list):
+            channels = list(set(['default'] + saved_channels))
         
         # 同时获取已使用过的频道，确保向后兼容
         file_channels = session.query(FileRecord.channel).distinct().all()
@@ -1741,12 +1799,7 @@ def create_channel():
             return jsonify({'error': '频道名称包含非法字符'}), 400
         
         # 读取当前设置
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        settings = {}
-        
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
+        settings = read_settings_file()
         
         # 获取或创建频道列表
         if 'channels' not in settings:
@@ -1760,8 +1813,7 @@ def create_channel():
         settings['channels'].append(channel_name)
         
         # 保存设置
-        with open(settings_file, 'w') as f:
-            json.dump(settings, f, indent=2)
+        write_settings_file(settings)
         
         return jsonify({'message': '频道创建成功', 'channel': channel_name})
     except Exception as e:
@@ -1780,12 +1832,7 @@ def delete_channel(channel_name):
             return jsonify({'error': '不能删除默认频道'}), 400
         
         # 读取当前设置
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        settings = {}
-        
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
+        settings = read_settings_file()
         
         # 获取频道列表
         if 'channels' not in settings:
@@ -1799,8 +1846,7 @@ def delete_channel(channel_name):
         settings['channels'] = [ch for ch in settings['channels'] if ch != channel_name]
         
         # 保存设置
-        with open(settings_file, 'w') as f:
-            json.dump(settings, f, indent=2)
+        write_settings_file(settings)
         
         return jsonify({'message': '频道删除成功', 'channel': channel_name})
     except Exception as e:
@@ -1833,12 +1879,7 @@ def rename_channel(old_name):
             return jsonify({'error': '频道名称不能超过50个字符'}), 400
         
         # 读取当前设置
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        settings = {}
-        
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
+        settings = read_settings_file()
         
         # 获取频道列表
         if 'channels' not in settings:
@@ -1856,8 +1897,7 @@ def rename_channel(old_name):
         settings['channels'] = [new_name if ch == old_name else ch for ch in settings['channels']]
         
         # 保存设置
-        with open(settings_file, 'w') as f:
-            json.dump(settings, f, indent=2)
+        write_settings_file(settings)
         
         return jsonify({'message': '频道重命名成功', 'old_name': old_name, 'new_name': new_name})
     except Exception as e:
@@ -1869,12 +1909,8 @@ def rename_channel(old_name):
 def get_setup_status():
     """检查是否需要首次设置"""
     try:
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
-                return jsonify({'needsSetup': not settings.get('setupCompleted', False)})
-        return jsonify({'needsSetup': True})
+        settings = read_settings_file()
+        return jsonify({'needsSetup': not settings.get('setupCompleted', False)})
     except Exception as e:
         print(f'检查设置状态失败: {e}')
         return jsonify({'needsSetup': True})
@@ -1902,14 +1938,7 @@ def first_setup():
             hashed_password = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
             settings['password'] = hashed_password.decode('utf-8')
 
-        # 确保数据目录存在
-        data_dir = os.path.join(os.path.dirname(__file__), 'data')
-        if not os.path.exists(data_dir):
-            os.makedirs(data_dir)
-
-        settings_file = os.path.join(data_dir, 'settings.json')
-        with open(settings_file, 'w') as f:
-            json.dump(settings, f, indent=2)
+        write_settings_file(settings)
 
         # 如果启用了密码，返回认证token
         response_data = {'success': True}
@@ -1928,16 +1957,12 @@ def first_setup():
 def get_settings():
     """获取当前设置"""
     try:
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
-                return jsonify({
-                    'passwordEnabled': settings.get('passwordEnabled', False),
-                    'setupCompleted': settings.get('setupCompleted', False),
-                    'refreshLockEnabled': settings.get('refreshLockEnabled', False)
-                })
-        return jsonify({'passwordEnabled': False, 'setupCompleted': False, 'refreshLockEnabled': False})
+        settings = read_settings_file()
+        return jsonify({
+            'passwordEnabled': settings.get('passwordEnabled', False),
+            'setupCompleted': settings.get('setupCompleted', False),
+            'refreshLockEnabled': settings.get('refreshLockEnabled', False)
+        })
     except Exception as e:
         print(f'获取设置失败: {e}')
         return jsonify({'error': '获取设置失败'}), 500
@@ -1949,12 +1974,7 @@ def verify_password():
         data = request.json
         password = data.get('password')
         
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        if not os.path.exists(settings_file):
-            return jsonify({'valid': True})
-
-        with open(settings_file, 'r') as f:
-            settings = json.load(f)
+        settings = read_settings_file()
 
         if not settings.get('passwordEnabled', False):
             return jsonify({'valid': True})
@@ -1978,14 +1998,7 @@ def update_password():
         current_password = data.get('currentPassword')
         refresh_lock_enabled = data.get('refreshLockEnabled', False)
         
-        settings_file = os.path.join(os.path.dirname(__file__), 'data', 'settings.json')
-        
-        # 读取当前设置
-        if os.path.exists(settings_file):
-            with open(settings_file, 'r') as f:
-                settings = json.load(f)
-        else:
-            settings = {'passwordEnabled': False, 'password': None}
+        settings = read_settings_file()
 
         # 如果当前启用了密码保护，需要验证当前密码
         if settings.get('passwordEnabled', False) and settings.get('password'):
@@ -2013,10 +2026,12 @@ def update_password():
         else:
             settings['password'] = None
 
-        with open(settings_file, 'w') as f:
-            json.dump(settings, f, indent=2)
+        write_settings_file(settings)
 
         return jsonify({'success': True})
+    except Exception as e:
+        print(f'更新密码设置失败: {e}')
+        return jsonify({'error': '更新失败'}), 500
     except Exception as e:
         print(f'更新密码设置失败: {e}')
         return jsonify({'error': '更新失败'}), 500

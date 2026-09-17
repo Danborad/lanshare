@@ -3,15 +3,27 @@ services:
   lanshare:
     build: .
     image: lanshare-local:latest
+    container_name: lanshare
     ports:
-      - "7070:7070"
+      - "${PORT:-7070}:7070"
     volumes:
       - ./uploads:/app/uploads
       - ./data:/app/data
     restart: unless-stopped
     environment:
-      - FLASK_ENV=production
-      - HOST_IP=192.168.1.100
-      - DOCKER_HOST_IP=192.168.1.100
+      - FLASK_ENV=${FLASK_ENV:-production}
+      - HOST_IP=${HOST_IP:-192.168.31.63}
+      - HOST_IPV6=${HOST_IPV6:-2408:8244:110:35::c33}
+      - DOCKER_HOST_IP=${DOCKER_HOST_IP:-192.168.31.63}
       - DOCKER_CONTAINER=true
       - UPLOAD_FOLDER=/app/uploads
+      - DATA_FOLDER=/app/data
+      - DATABASE_PATH=/app/data/lanshare.db
+    networks:
+      - lanshare_net
+
+networks:
+  lanshare_net:
+    ipam:
+      config:
+        - subnet: 172.39.0.0/16

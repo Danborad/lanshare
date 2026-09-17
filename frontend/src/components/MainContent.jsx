@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { FolderUp, MessageSquare, Folder } from 'lucide-react'
 import FileUpload from './FileUpload'
 import FileList from './FileList'
 import MessageArea from './MessageArea'
@@ -76,7 +77,6 @@ const MainContent = ({ onStatsUpdate }) => {
   // 统计数据更新
   useEffect(() => {
     if (onStatsUpdate) {
-      // 模拟在线用户数（可以根据实际情况调整）
       const onlineUsers = connected ? 1 : 0
       onStatsUpdate({ onlineUsers, totalFiles: files.length })
     }
@@ -89,29 +89,61 @@ const MainContent = ({ onStatsUpdate }) => {
   }, [currentChannel])
 
   return (
-    <div className="flex-1 flex flex-col bg-background">
-      {/* 标签页切换 */}
-      <div className="border-b border-border">
-        <div className="flex space-x-0 overflow-x-auto">
-          {[
-            { id: 'files', label: '文件传输', icon: '📁' },
-            { id: 'messages', label: '消息聊天', icon: '💬' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-3 md:px-6 md:py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id
-                ? 'border-primary text-primary bg-primary/5'
-                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/50'
-                }`}
-            >
-              <span className="mr-2">{tab.icon}</span>
-              <span className="hidden sm:inline">{tab.label}</span>
-              <span className="sm:hidden">
-                {tab.id === 'files' ? '文件' : '消息'}
+    <div className="flex-1 flex flex-col bg-background overflow-hidden">
+      {/* 顶部质感控制栏 */}
+      <div className="border-b border-border/70 px-4 md:px-6 h-14 flex items-center justify-between bg-card/40 backdrop-blur-md flex-shrink-0">
+        {/* 频道标识 - 锁定不截断 */}
+        <div className="flex items-center space-x-2.5 flex-shrink-0 mr-3">
+          <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+            <Folder className="w-3.5 h-3.5" />
+          </div>
+          <span className="font-semibold text-xs md:text-sm text-foreground whitespace-nowrap">
+            {currentChannel === 'default' ? '默认共享' : currentChannel}
+          </span>
+          <span className="hidden lg:inline-flex text-[11px] font-mono px-2 py-0.5 rounded-full bg-muted text-muted-foreground whitespace-nowrap flex-shrink-0">
+            {files.length} 个文件
+          </span>
+        </div>
+
+        {/* 现代分段切换药丸 (Segmented Tabs) - 保持不折行 */}
+        <div className="flex items-center bg-muted/70 p-1 rounded-xl border border-border/50 flex-shrink-0 whitespace-nowrap">
+          <button
+            onClick={() => setActiveTab('files')}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs md:text-sm font-medium transition-all duration-150 flex-shrink-0 whitespace-nowrap ${
+              activeTab === 'files'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <FolderUp className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="whitespace-nowrap">文件传输</span>
+            {files.length > 0 && (
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
+                activeTab === 'files' ? 'bg-primary/10 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
+              }`}>
+                {files.length}
               </span>
-            </button>
-          ))}
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('messages')}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs md:text-sm font-medium transition-all duration-150 flex-shrink-0 whitespace-nowrap ${
+              activeTab === 'messages'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="whitespace-nowrap">即时留言</span>
+            {messages.length > 0 && (
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
+                activeTab === 'messages' ? 'bg-primary/10 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
+              }`}>
+                {messages.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -121,9 +153,10 @@ const MainContent = ({ onStatsUpdate }) => {
           {activeTab === 'files' && (
             <motion.div
               key="files"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
               className="absolute inset-0 flex flex-col"
             >
               <FileUpload 
@@ -141,9 +174,10 @@ const MainContent = ({ onStatsUpdate }) => {
           {activeTab === 'messages' && (
             <motion.div
               key="messages"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
               className="absolute inset-0 flex flex-col"
             >
               <MessageArea

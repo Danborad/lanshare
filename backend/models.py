@@ -42,7 +42,13 @@ class Message(Base):
 
 def init_db(database_path):
     """初始化数据库"""
-    os.makedirs(os.path.dirname(database_path), exist_ok=True)
-    engine = create_engine(f'sqlite:///{database_path}')
+    abs_path = os.path.abspath(database_path)
+    db_dir = os.path.dirname(abs_path)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+    engine = create_engine(
+        f'sqlite:///{abs_path}',
+        connect_args={"check_same_thread": False}
+    )
     Base.metadata.create_all(engine)
     return engine, sessionmaker(bind=engine)

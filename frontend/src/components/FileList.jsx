@@ -10,14 +10,15 @@ import {
   FileText,
   Archive,
   File as FileIcon,
-  MoreVertical,
   MessageSquare,
   Copy,
   Check,
   Clock,
-  Plus
+  Plus,
+  Sparkles,
+  CalendarPlus
 } from 'lucide-react'
-import { fileAPI, messageAPI } from '../utils/api'
+import { fileAPI } from '../utils/api'
 import { formatFileSize, formatTime } from '../utils'
 import { useSocket } from '../contexts/SocketContext'
 import toast from 'react-hot-toast'
@@ -25,10 +26,9 @@ import FilePreview from './NewFilePreview'
 
 const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
   const [deleteConfirm, setDeleteConfirm] = useState(null)
-  const [extendDialog, setExtendDialog] = useState(null) // 延长过期时间对话框
-  const [extendDays, setExtendDays] = useState(15) // 延长的天数
+  const [extendDialog, setExtendDialog] = useState(null)
+  const [extendDays, setExtendDays] = useState(15)
   const [pastedMessages, setPastedMessages] = useState(() => {
-    // 从localStorage恢复粘贴的文本消息
     const saved = localStorage.getItem('pastedMessages')
     if (saved) {
       try {
@@ -48,23 +48,18 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const { currentChannel, socket } = useSocket()
 
-  // 保存用户名
   useEffect(() => {
     localStorage.setItem('senderName', senderName)
   }, [senderName])
 
-  // 保存粘贴的文本消息到localStorage
   useEffect(() => {
     localStorage.setItem('pastedMessages', JSON.stringify(pastedMessages))
   }, [pastedMessages])
 
-  // 监听 WebSocket 事件
   useEffect(() => {
     if (!socket) return
 
-    // 监听文件过期时间延长事件
     const handleFileExpiryExtended = (data) => {
-      // 刷新文件列表
       if (onUploadSuccess) {
         onUploadSuccess()
       }
@@ -78,32 +73,15 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
     }
   }, [socket, onUploadSuccess])
 
-  // 当频道切换时，清空当前频道的粘贴消息
-  useEffect(() => {
-    // 频道切换时保持消息不变，因为消息是全局的
-    // 不需要清空，因为粘贴的消息应该跨频道共享
-  }, [currentChannel])
-
-  // 处理粘贴事件（支持文本和文件）
   const handlePaste = async (e) => {
-    // 防止错误导致组件崩溃
     try {
       const clipboardData = e?.clipboardData
-      if (!clipboardData) {
-        console.warn('无法访问剪贴板数据')
-        return
-      }
+      if (!clipboardData) return
 
-      // 先处理文件（优先级更高）
       const items = clipboardData.items
-      if (!items || items.length === 0) {
-        console.warn('剪贴板中没有内容')
-        return
-      }
+      if (!items || items.length === 0) return
 
       let hasFiles = false
-      
-      // 检查是否有文件
       for (let i = 0; i < items.length; i++) {
         if (items[i] && items[i].kind === 'file') {
           hasFiles = true
@@ -117,7 +95,6 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
         return
       }
       
-      // 如果没有文件，处理文本
       const text = clipboardData.getData('text/plain')
       if (text && text.trim()) {
         e.preventDefault()
@@ -129,31 +106,19 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
     }
   }
 
-  // 处理文件粘贴
   const handleFilesPaste = async (items) => {
-    // 防止重复上传
     if (isUploading) {
       toast.error('正在上传中，请稍后再试')
       return
     }
 
-    // 安全检查 items
-    if (!items || items.length === 0) {
-      console.warn('没有可用的粘贴项目')
-      return
-    }
-
     const filesToUpload = []
-    
     try {
-      // 安全遍历项目
       for (let i = 0; i < items.length; i++) {
         const item = items[i]
         if (item && item.kind === 'file') {
           const file = item.getAsFile()
-          if (file) {
-            filesToUpload.push(file)
-          }
+          if (file) filesToUpload.push(file)
         }
       }
 
@@ -165,7 +130,6 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
       setIsUploading(true)
       toast.success(`开始上传 ${filesToUpload.length} 个文件`)
 
-      // 逐个上传文件
       for (const file of filesToUpload) {
         try {
           const formData = new FormData()
@@ -181,29 +145,19 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
         }
       }
       
-      // 刷新文件列表
-      if (onUploadSuccess) {
-        onUploadSuccess()
-      }
+      if (onUploadSuccess) onUploadSuccess()
     } catch (error) {
       console.error('文件上传过程中发生错误:', error)
       toast.error('文件上传失败：' + (error.message || '未知错误'))
     } finally {
-      // 确保上传状态被正确重置
       setIsUploading(false)
     }
   }
 
-  // 处理文本粘贴
   const handleTextPaste = (text) => {
     try {
-      // 安全检查输入
-      if (!text || typeof text !== 'string' || !text.trim()) {
-        console.warn('无效的文本内容')
-        return
-      }
+      if (!text || typeof text !== 'string' || !text.trim()) return
 
-      // 生成更安全的 ID
       const timestamp = Date.now()
       const random = Math.floor(Math.random() * 10000)
       const messageId = `paste-text-${timestamp}-${random}`
@@ -216,7 +170,6 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
         message_type: 'paste'
       }
       
-      // 安全更新状态
       setPastedMessages(prev => {
         const newMessages = Array.isArray(prev) ? [...prev] : []
         return [...newMessages, newMessage]
@@ -225,27 +178,20 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
       toast.success('文本已粘贴到传输列表')
     } catch (error) {
       console.error('文本粘贴失败:', error)
-      toast.error('文本粘贴失败：' + (error.message || '未知错误'))
+      toast.error('文本粘贴失败')
     }
   }
 
-  // 复制消息到剪贴板
   const copyMessage = async (messageContent, messageId) => {
     try {
-      // 方法1: 使用现代 Clipboard API
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(messageContent)
         setCopiedMessageId(messageId)
         toast.success('已复制到剪贴板')
-        
-        // 2秒后清除复制状态
-        setTimeout(() => {
-          setCopiedMessageId(null)
-        }, 2000)
+        setTimeout(() => setCopiedMessageId(null), 2000)
         return
       }
       
-      // 方法2: 使用 document.execCommand (兼容性更好)
       const textArea = document.createElement('textarea')
       textArea.value = messageContent
       textArea.style.position = 'fixed'
@@ -254,86 +200,40 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
       document.body.appendChild(textArea)
       textArea.focus()
       textArea.select()
-      
-      const successful = document.execCommand('copy')
+      document.execCommand('copy')
       document.body.removeChild(textArea)
-      
-      if (successful) {
-        setCopiedMessageId(messageId)
-        toast.success('已复制到剪贴板')
-        
-        // 2秒后清除复制状态
-        setTimeout(() => {
-          setCopiedMessageId(null)
-        }, 2000)
-        return
-      }
-      
-      // 方法3: 回退到手动选择
-      throw new Error('execCommand failed')
-      
+      setCopiedMessageId(messageId)
+      toast.success('已复制到剪贴板')
+      setTimeout(() => setCopiedMessageId(null), 2000)
     } catch (error) {
-      console.error('复制失败:', error)
-      
-      // 最后的回退方案：手动选择文本并提示用户
-      try {
-        const textArea = document.createElement('textarea')
-        textArea.value = messageContent
-        textArea.style.position = 'fixed'
-        textArea.style.left = '50%'
-        textArea.style.top = '50%'
-        textArea.style.transform = 'translate(-50%, -50%)'
-        textArea.style.zIndex = '9999'
-        textArea.style.width = '300px'
-        textArea.style.height = '150px'
-        textArea.style.border = '2px solid #ccc'
-        textArea.style.borderRadius = '8px'
-        textArea.style.padding = '10px'
-        textArea.style.fontSize = '14px'
-        textArea.style.backgroundColor = 'white'
-        textArea.style.color = 'black'
-        
-        document.body.appendChild(textArea)
-        textArea.focus()
-        textArea.select()
-        
-        toast.success('文本已选择，请按 Ctrl+C 复制', { duration: 4000 })
-        
-        // 3秒后自动移除
-        setTimeout(() => {
-          if (document.body.contains(textArea)) {
-            document.body.removeChild(textArea)
-          }
-        }, 3000)
-        
-      } catch (fallbackError) {
-        console.error('回退方案也失败:', fallbackError)
-        toast.error('复制失败，请手动选择复制')
-      }
+      toast.error('复制失败，请手动选择复制')
     }
   }
 
-  // 删除粘贴的消息
   const deletePastedMessage = (messageId) => {
     setPastedMessages(prev => prev.filter(msg => msg.id !== messageId))
     toast.success('消息已删除')
   }
 
-  const getFileIcon = (fileType) => {
-    const iconMap = {
-      image: FileImage,
-      video: FileVideo,
-      audio: FileAudio,
-      pdf: FileText,
-      document: FileText,
-      spreadsheet: FileText,
-      presentation: FileText,
-      archive: Archive,
-      file: FileIcon
+  // 获取文件图标及双色调徽标容器
+  const renderFileTypeBadge = (fileType) => {
+    const configMap = {
+      image: { icon: FileImage, class: 'badge-image' },
+      video: { icon: FileVideo, class: 'badge-video' },
+      audio: { icon: FileAudio, class: 'badge-audio' },
+      pdf: { icon: FileText, class: 'badge-doc' },
+      document: { icon: FileText, class: 'badge-doc' },
+      spreadsheet: { icon: FileText, class: 'badge-audio' },
+      presentation: { icon: FileText, class: 'badge-archive' },
+      archive: { icon: Archive, class: 'badge-archive' },
+      file: { icon: FileIcon, class: 'badge-default' }
     }
-
-    const IconComponent = iconMap[fileType] || FileIcon
-    return <IconComponent className={`w-10 h-10 file-icon-${fileType}`} />
+    const { icon: Icon, class: cls } = configMap[fileType] || configMap.file
+    return (
+      <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${cls}`}>
+        <Icon className="w-4 h-4 md:w-5 md:h-5" />
+      </div>
+    )
   }
 
   const handleDownload = (file) => {
@@ -360,61 +260,27 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
     }
   }
 
-  // 延长文件过期时间
   const handleExtendExpiry = async (fileId, days) => {
     try {
-      const response = await fetch(`/api/files/${fileId}/extend`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ days })
-      })
-      
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || '延长失败')
-      }
-      
-      const result = await response.json()
-      toast.success(result.message)
-      
-      // 刷新文件列表
-      if (onUploadSuccess) {
-        onUploadSuccess()
-      }
+      const result = await fileAPI.extendExpiry(fileId, days)
+      toast.success(result.message || `文件过期时间已延长${days}天`)
+      if (onUploadSuccess) onUploadSuccess()
     } catch (error) {
       console.error('延长过期时间失败:', error)
-      toast.error(error.message || '延长过期时间失败')
+      const errorMsg = (typeof error === 'object' ? (error.error || error.message) : error) || '延长过期时间失败'
+      toast.error(errorMsg)
     } finally {
       setExtendDialog(null)
       setExtendDays(15)
     }
   }
 
-  // 获取过期状态的样式
-  const getExpiryStatusStyle = (file) => {
-    if (file.is_expired) {
-      return 'text-red-500 bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800'
-    }
-    
-    if (file.remaining_days === 0 && file.remaining_hours <= 1) {
-      return 'text-orange-500 bg-orange-50 dark:bg-orange-950 border-orange-200 dark:border-orange-800'
-    }
-    
-    if (file.remaining_days <= 1) {
-      return 'text-yellow-600 bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800'
-    }
-    
-    return 'text-blue-600 bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800'
-  }
-
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <div className="text-center">
-          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-muted-foreground">加载中...</p>
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-xs text-muted-foreground font-mono">加载文件索引中...</p>
         </div>
       </div>
     )
@@ -428,191 +294,171 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
       style={{ outline: 'none' }}
     >
       <div className="h-full overflow-y-auto custom-scrollbar p-3 md:p-6">
-        <div className="max-w-4xl mx-auto">
-          <div className="flex items-center justify-between mb-4 md:mb-6">
-            <h2 className="text-base md:text-lg font-semibold">
-              传输列表 ({files.length + pastedMessages.length}{isUploading ? ' - 上传中...' : ''})
-            </h2>
-            <div className="text-xs text-muted-foreground">
-              按 Ctrl+V 粘贴文本或文件
+        <div className="max-w-4xl mx-auto space-y-4">
+          {/* 小标头与状态提示 */}
+          <div className="flex items-center justify-between pb-2 border-b border-border/50">
+            <div className="flex items-center space-x-2">
+              <span className="font-semibold text-sm text-foreground">
+                已共享文件
+              </span>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                {files.length + pastedMessages.length} 项
+              </span>
+            </div>
+            <div className="text-[11px] text-muted-foreground hidden sm:block">
+              支持直接按 <kbd className="px-1.5 py-0.5 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd> 粘贴文本或截图
             </div>
           </div>
 
-          {/* 用户名输入 */}
-          <div className="flex items-center space-x-2 mb-4">
-            <label className="text-sm font-medium text-muted-foreground flex-shrink-0">
-              用户名:
-            </label>
-            <input
-              type="text"
-              value={senderName}
-              onChange={(e) => setSenderName(e.target.value)}
-              className="flex-1 px-3 py-1 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-              placeholder="输入您的用户名"
-              maxLength={20}
-            />
-          </div>
-
-          <div className="space-y-3 md:space-y-4">
+          <div className="space-y-2.5">
             <AnimatePresence>
-              {/* 粘贴的文本消息 */}
+              {/* 粘贴的临时文本记录 */}
               {pastedMessages.map((message) => (
                 <motion.div
                   key={`paste-${message.id}`}
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: -100 }}
-                  className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-xl p-3 md:p-4 group relative"
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  className="bg-card border border-primary/25 rounded-xl p-3.5 shadow-sm group relative"
                 >
-                  {/* 按钮组 */}
-                  <div className="absolute top-2 right-2 flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-200 z-10">
-                    {/* 复制按钮 */}
-                    <motion.button
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
+                  <div className="absolute top-2.5 right-2.5 flex items-center space-x-1.5">
+                    <button
                       onClick={() => copyMessage(message.content, message.id)}
-                      className="p-1.5 rounded-lg bg-blue-100 hover:bg-blue-200 dark:bg-blue-800 dark:hover:bg-blue-700 transition-colors"
-                      title="复制消息"
+                      className="p-1 rounded-md bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
+                      title="复制文本"
                     >
                       {copiedMessageId === message.id ? (
-                        <Check className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
+                        <Check className="w-3.5 h-3.5 text-green-500" />
                       ) : (
-                        <Copy className="w-3 h-3 md:w-4 md:h-4 text-blue-600 dark:text-blue-300" />
+                        <Copy className="w-3.5 h-3.5" />
                       )}
-                    </motion.button>
-
-                    {/* 删除按钮 */}
-                    <motion.button
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
+                    </button>
+                    <button
                       onClick={() => deletePastedMessage(message.id)}
-                      className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 dark:bg-red-800 dark:hover:bg-red-700 transition-colors"
-                      title="删除消息"
+                      className="p-1 rounded-md bg-muted hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                      title="删除"
                     >
-                      <Trash2 className="w-3 h-3 md:w-4 md:h-4 text-red-600 dark:text-red-300" />
-                    </motion.button>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
-                  <div className="flex items-start space-x-2 md:space-x-3">
-                    {/* 消息图标 */}
-                    <div className="w-7 h-7 md:w-8 md:h-8 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0">
-                      <MessageSquare className="w-4 h-4 text-white" />
+                  <div className="flex items-start space-x-3">
+                    <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+                      <MessageSquare className="w-4 h-4" />
                     </div>
-
-                    {/* 消息内容 */}
-                    <div className="flex-1 min-w-0 pr-8">
-                      <div className="flex items-center space-x-2 mb-1 md:mb-2">
-                        <span className="font-medium text-sm text-blue-700 dark:text-blue-300">
-                          {message.sender_name}
-                        </span>
-                        <span className="text-xs text-blue-500 dark:text-blue-400">
-                          {formatTime(message.send_time)}
-                        </span>
-                        <span className="text-xs bg-blue-200 dark:bg-blue-800 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded-full">
-                          粘贴文本
-                        </span>
+                    <div className="flex-1 min-w-0 pr-12">
+                      <div className="flex items-center space-x-2 mb-1">
+                        <span className="text-xs font-semibold text-foreground">快速剪贴板</span>
+                        <span className="text-[10px] text-muted-foreground font-mono">{formatTime(message.send_time)}</span>
                       </div>
-
-                      <div className="prose prose-sm max-w-none">
-                        <pre className="text-blue-800 dark:text-blue-200 whitespace-pre-wrap break-words text-sm md:text-base bg-blue-100 dark:bg-blue-900 p-2 rounded-lg font-mono">
-                          {message.content}
-                        </pre>
-                      </div>
+                      <pre className="text-xs text-foreground/90 font-mono bg-muted/40 p-2.5 rounded-lg overflow-x-auto whitespace-pre-wrap break-words border border-border/40">
+                        {message.content}
+                      </pre>
                     </div>
                   </div>
                 </motion.div>
               ))}
 
-              {/* 文件列表 */}
+              {/* 核心文件列表 */}
               {files.map((file) => (
                 <motion.div
                   key={file.id}
                   layout
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: -100 }}
-                  className="bg-card border border-border rounded-xl p-3 md:p-4 hover:shadow-lg transition-shadow"
+                  exit={{ opacity: 0, x: -20 }}
+                  className="bg-card hover:bg-card/90 border border-border/80 hover:border-primary/40 rounded-xl p-3 md:p-4 shadow-sm hover:shadow transition-all duration-150 group"
                 >
-                  <div className="flex items-start md:items-center space-x-3 md:space-x-4">
-                    {/* 文件图标 */}
-                    <div className="flex-shrink-0 mt-1 md:mt-0">
-                      <div className="w-8 h-8 md:w-10 md:h-10">
-                        {getFileIcon(file.file_type)}
-                      </div>
-                    </div>
+                  <div className="flex items-center justify-between gap-3">
+                    {/* 左侧：图标与信息 */}
+                    <div className="flex items-center space-x-3 min-w-0 flex-1">
+                      {renderFileTypeBadge(file.file_type)}
 
-                    {/* 文件信息 */}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-medium text-sm md:text-base truncate">{file.filename}</h3>
-                      <div className="flex flex-col md:flex-row md:items-center space-y-1 md:space-y-0 md:space-x-4 text-xs md:text-sm text-muted-foreground mt-1">
-                        <span>{formatFileSize(file.file_size)}</span>
-                        <span className="hidden md:inline">•</span>
-                        <span>{formatTime(file.upload_time)}</span>
-                        <span className="hidden md:inline">•</span>
-                        <span className="truncate">上传者: {file.uploader_name}</span>
-                      </div>
-                      
-                      {/* 过期时间显示 */}
-                      <div className="mt-2">
-                        <div className={`inline-flex items-center space-x-1 px-2 py-1 rounded-full text-xs border ${getExpiryStatusStyle(file)}`}>
-                          <Clock className="w-3 h-3" />
-                          <span>
-                            {file.is_expired ? '已过期' : `剩余 ${file.remaining_text}`}
-                          </span>
-                          {!file.is_expired && (
-                            <button
-                              onClick={() => setExtendDialog(file.id)}
-                              className="ml-1 p-0.5 rounded hover:bg-current hover:bg-opacity-10 transition-colors"
-                              title="延长过期时间"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center space-x-2">
+                          <h3 className="font-semibold text-xs md:text-sm text-foreground truncate tracking-tight" title={file.filename}>
+                            {file.filename}
+                          </h3>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground mt-1">
+                          <span className="font-mono text-foreground/80 font-medium">{formatFileSize(file.file_size)}</span>
+                          <span>•</span>
+                          <span>{formatTime(file.upload_time)}</span>
+                          <span>•</span>
+                          <span className="truncate max-w-[120px]">{file.uploader_name}</span>
+                          
+                          {/* 优雅过期胶囊 */}
+                          <div className={`inline-flex items-center space-x-1 px-2 py-0.2 rounded-full text-[10px] font-mono border ${
+                            file.is_expired
+                              ? 'bg-destructive/10 text-destructive border-destructive/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          }`}>
+                            <Clock className="w-2.5 h-2.5" />
+                            <span>{file.is_expired ? '已过期' : `剩余 ${file.remaining_text}`}</span>
+                          </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* 操作按钮 */}
-                    <div className="flex flex-col md:flex-row items-center space-y-2 md:space-y-0 md:space-x-2">
+                    {/* 右侧：紧凑操作按钮组 */}
+                    <div className="flex items-center space-x-1.5 flex-shrink-0">
                       {['image', 'video', 'audio'].includes(file.file_type) && (
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
+                        <button
                           onClick={() => {
                             setPreviewFile(file)
                             setIsPreviewOpen(true)
                           }}
-                          className="p-2 md:p-2 rounded-lg bg-blue-500 text-white hover:bg-blue-600 transition-colors w-8 h-8 md:w-auto md:h-auto flex items-center justify-center"
-                          title="预览文件"
+                          className="px-2.5 py-1.5 rounded-lg bg-muted hover:bg-primary/10 text-muted-foreground hover:text-primary text-xs font-medium transition-colors flex items-center space-x-1"
+                          title="预览/播放"
                         >
-                          <Eye className="w-4 h-4" />
-                        </motion.button>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span className="hidden md:inline">预览</span>
+                        </button>
                       )}
-                      
-                      <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => handleDownload(file)}
-                        className="p-2 md:p-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors w-8 h-8 md:w-auto md:h-auto flex items-center justify-center"
-                        title="下载文件"
-                      >
-                        <Download className="w-4 h-4" />
-                      </motion.button>
 
-                      <motion.button
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => setDeleteConfirm(file.id)}
-                        className="p-2 md:p-2 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors w-8 h-8 md:w-auto md:h-auto flex items-center justify-center"
-                        title="删除文件"
+                      <button
+                        onClick={() => handleDownload(file)}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-medium transition-colors flex items-center space-x-1 shadow-sm"
+                        title="下载此文件"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </motion.button>
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">下载</span>
+                      </button>
+
+                      <button
+                        onClick={() => setExtendDialog(file.id)}
+                        className="p-1.5 rounded-lg bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground text-xs transition-colors"
+                        title="延长过期时间"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        onClick={() => setDeleteConfirm(file.id)}
+                        className="p-1.5 rounded-lg bg-muted hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs transition-colors"
+                        title="删除"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 </motion.div>
               ))}
             </AnimatePresence>
+
+            {/* 空状态 */}
+            {files.length === 0 && pastedMessages.length === 0 && (
+              <div className="py-12 text-center border-2 border-dashed border-border/60 rounded-2xl p-8 bg-card/30">
+                <div className="w-12 h-12 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
+                  <FileIcon className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-medium text-foreground">当前频道暂无共享文件</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  上方拖拽文件或按 Ctrl+V 即可秒传到局域网
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -624,7 +470,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
             onClick={() => setDeleteConfirm(null)}
           >
             <motion.div
@@ -632,22 +478,22 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-card border border-border rounded-xl p-4 md:p-6 max-w-lg md:max-w-md w-full mx-4"
+              className="bg-card border border-border rounded-2xl p-6 max-w-sm w-full shadow-2xl"
             >
-              <h3 className="text-lg font-semibold mb-4">确认删除</h3>
-              <p className="text-muted-foreground mb-6">
-                确定要删除这个文件吗？此操作无法撤销。
+              <h3 className="text-base font-semibold mb-2">确认删除该文件？</h3>
+              <p className="text-xs text-muted-foreground mb-5">
+                此操作将从局域网共享库及服务器磁盘永久移除文件。
               </p>
-              <div className="flex space-x-3 justify-end">
+              <div className="flex space-x-2 justify-end">
                 <button
                   onClick={() => setDeleteConfirm(null)}
-                  className="px-4 py-2 rounded-lg border border-border hover:bg-accent transition-colors"
+                  className="px-4 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors"
                 >
                   取消
                 </button>
                 <button
                   onClick={() => handleDelete(deleteConfirm)}
-                  className="px-4 py-2 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+                  className="px-4 py-2 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium hover:bg-destructive/90 transition-colors"
                 >
                   确认删除
                 </button>
@@ -664,7 +510,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
             onClick={() => setExtendDialog(null)}
           >
             <motion.div
@@ -672,23 +518,23 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-card border border-border rounded-xl p-4 md:p-6 max-w-lg md:max-w-md w-full mx-4"
+              className="bg-card border border-border rounded-2xl p-6 max-w-sm w-full shadow-2xl"
             >
-              <h3 className="text-lg font-semibold mb-4">延长过期时间</h3>
-              <p className="text-muted-foreground mb-4">
-                请选择要延长的天数：
+              <h3 className="text-base font-semibold mb-1">延长文件有效保留期</h3>
+              <p className="text-xs text-muted-foreground mb-4">
+                选择需要延期的天数：
               </p>
               
-              <div className="mb-6">
-                <div className="grid grid-cols-4 gap-2 mb-4">
+              <div className="mb-5 space-y-3">
+                <div className="grid grid-cols-4 gap-2">
                   {[1, 7, 15, 30].map(days => (
                     <button
                       key={days}
                       onClick={() => setExtendDays(days)}
-                      className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      className={`py-2 rounded-xl text-xs font-medium border transition-all ${
                         extendDays === days 
-                          ? 'bg-primary text-primary-foreground' 
-                          : 'bg-accent hover:bg-accent/80'
+                          ? 'bg-primary text-primary-foreground border-primary shadow-sm' 
+                          : 'bg-muted/60 border-border/60 hover:bg-muted'
                       }`}
                     >
                       {days}天
@@ -696,53 +542,39 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                   ))}
                 </div>
                 
-                <div className="flex items-center space-x-2">
-                  <label className="text-sm font-medium flex-shrink-0">自定义：</label>
+                <div className="flex items-center space-x-2 pt-1">
+                  <label className="text-xs text-muted-foreground">自定义：</label>
                   <input
                     type="number"
                     min="1"
                     max="365"
                     value={extendDays}
                     onChange={(e) => setExtendDays(parseInt(e.target.value) || 1)}
-                    className="flex-1 px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="输入天数"
+                    className="flex-1 px-3 py-1.5 bg-muted/50 border border-border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    placeholder="天数"
                   />
-                  <span className="text-sm text-muted-foreground">天</span>
+                  <span className="text-xs text-muted-foreground">天</span>
                 </div>
               </div>
-              
-              <div className="flex space-x-3 justify-end">
+
+              <div className="flex space-x-2 justify-end">
                 <button
-                  onClick={() => {
-                    setExtendDialog(null)
-                    setExtendDays(15)
-                  }}
-                  className="px-4 py-2 rounded-lg border border-border hover:bg-accent transition-colors"
+                  onClick={() => setExtendDialog(null)}
+                  className="px-4 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors"
                 >
                   取消
                 </button>
                 <button
                   onClick={() => handleExtendExpiry(extendDialog, extendDays)}
-                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors shadow-sm"
                 >
-                  确认延长
+                  确认延期
                 </button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-                  
-      {/* 空状态 */}
-      {files.length === 0 && pastedMessages.length === 0 && !isUploading && (
-        <div className="text-center py-8 md:py-12">
-          <FileIcon className="w-12 h-12 md:w-16 md:h-16 text-muted-foreground/50 mx-auto mb-4" />
-          <p className="text-lg font-medium text-muted-foreground">暂无内容</p>
-          <p className="text-sm text-muted-foreground mt-2">
-            上传文件或粘贴文本/文件后将在这里显示
-          </p>
-        </div>
-      )}
 
       {/* 文件预览组件 */}
       <FilePreview 

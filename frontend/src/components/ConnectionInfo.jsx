@@ -10,7 +10,10 @@ import {
   RefreshCw,
   ChevronDown,
   Network,
-  X
+  X,
+  Radio,
+  ExternalLink,
+  Globe
 } from 'lucide-react'
 import { systemAPI } from '../utils/api'
 import { copyToClipboard } from '../utils'
@@ -23,26 +26,53 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
   const [currentQRCode, setCurrentQRCode] = useState('')
   const [currentURL, setCurrentURL] = useState('')
   const [copied, setCopied] = useState(false)
-  const [showQR, setShowQR] = useState(false)
+  const [showQR, setShowQR] = useState(true)
   const [showIPDropdown, setShowIPDropdown] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [qrModalOpen, setQrModalOpen] = useState(false)
 
   const loadSystemInfo = async () => {
     try {
       setLoading(true)
       const info = await systemAPI.getInfo()
       setSystemInfo(info)
-      setAvailableIPs(info.available_ips || [])
-      
-      // 仅在未选中IP时设置推荐IP
-      if (!selectedIP) {
-        const recommendedIP = info.recommended_ip || (info.available_ips && info.available_ips[0]?.ip) || 'localhost'
-        setSelectedIP(recommendedIP)
+
+      let ips = [...(info.available_ips || [])]
+
+      // 自动检测当前浏览器访问地址，若为内网穿透域名或外部直连 IPv6，自动置顶支持
+      if (typeof window !== 'undefined' && window.location) {
+        let currentHost = window.location.hostname
+        if (currentHost.startsWith('[') && currentHost.endsWith(']')) {
+          currentHost = currentHost.slice(1, -1)
+        }
+        const isLocal = ['localhost', '127.0.0.1', '::1'].includes(currentHost)
+        
+        if (!isLocal && currentHost) {
+          const isIpv6 = currentHost.includes(':')
+          const exists = ips.some(item => item.ip === currentHost)
+          if (!exists) {
+            ips.unshift({
+              ip: currentHost,
+              name: isIpv6 ? '当前访问 (公网IPv6)' : '当前访问 (穿透域名/直连)',
+              type: isIpv6 ? 'ipv6' : 'external'
+            })
+          }
+        }
       }
+
+      setAvailableIPs(ips)
       
+      if (!selectedIP) {
+        let currentHost = window.location?.hostname || ''
+        if (currentHost.startsWith('[') && currentHost.endsWith(']')) {
+          currentHost = currentHost.slice(1, -1)
+        }
+        const isNotLocal = currentHost && !['localhost', '127.0.0.1', '::1'].includes(currentHost)
+        const initialIP = (isNotLocal ? currentHost : info.recommended_ip) || (ips[0]?.ip) || 'localhost'
+        setSelectedIP(initialIP)
+      }
     } catch (error) {
       console.error('获取系统信息失败:', error)
-      toast.error('获取系统信息失败')
     } finally {
       setLoading(false)
     }
@@ -50,12 +80,21 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
 
   const generateQRCodeForIP = async (ip, port = 7070) => {
     try {
-      const result = await systemAPI.generateQRCode(ip, port)
+      let formattedUrl = ''
+      if (ip.startsWith('http://') || ip.startsWith('https://')) {
+        formattedUrl = ip
+      } else if (ip.includes(':') && !ip.startsWith('[')) {
+        // RFC 3986 规范：IPv6 主机名在 URL 中必须用中括号包裹
+        formattedUrl = `${window.location.protocol}//[${ip}]:${port}`
+      } else {
+        formattedUrl = `${window.location.protocol}//${ip}:${port}`
+      }
+
+      const result = await systemAPI.generateQRCode(ip, port, formattedUrl)
       setCurrentQRCode(result.qr_code)
-      setCurrentURL(result.url)
+      setCurrentURL(result.url || formattedUrl)
     } catch (error) {
       console.error('生成二维码失败:', error)
-      toast.error('生成二维码失败')
     }
   }
 
@@ -63,52 +102,24 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
     setSelectedIP(ip)
     setShowIPDropdown(false)
     await generateQRCodeForIP(ip, systemInfo?.port || 7070)
-    toast.success(`已切换到 ${ip}`)
+    toast.success(`已切换广播节点: ${ip}`)
   }
 
   const getIPTypeIcon = (type) => {
     switch (type) {
+      case 'ipv6':
+        return <Globe className="w-3.5 h-3.5 text-indigo-500" />
+      case 'external':
+        return <Radio className="w-3.5 h-3.5 text-sky-500" />
       case 'lan':
       case 'interface':
-        return <Wifi className="w-4 h-4 text-green-500" />
+        return <Wifi className="w-3.5 h-3.5 text-emerald-500" />
       case 'host':
-        return <Monitor className="w-4 h-4 text-blue-500" />
+        return <Monitor className="w-3.5 h-3.5 text-blue-500" />
       case 'docker':
-        return <Network className="w-4 h-4 text-purple-500" />
-      case 'gateway':
-        return <Wifi className="w-4 h-4 text-orange-500" />
-      case 'inferred':
-      case 'inferred_server':
-        return <Network className="w-4 h-4 text-cyan-500" />
-      case 'client_network':
-        return <Wifi className="w-4 h-4 text-blue-400" />
-      case 'localhost':
-        return <Monitor className="w-4 h-4 text-gray-500" />
+        return <Network className="w-3.5 h-3.5 text-purple-500" />
       default:
-        return <Network className="w-4 h-4 text-gray-400" />
-    }
-  }
-
-  const getIPTypeColor = (type) => {
-    switch (type) {
-      case 'lan':
-      case 'interface':
-        return 'text-green-600'
-      case 'host':
-        return 'text-blue-600'
-      case 'docker':
-        return 'text-purple-600'
-      case 'gateway':
-        return 'text-orange-600'
-      case 'inferred':
-      case 'inferred_server':
-        return 'text-cyan-600'
-      case 'client_network':
-        return 'text-blue-500'
-      case 'localhost':
-        return 'text-gray-600'
-      default:
-        return 'text-gray-500'
+        return <Radio className="w-3.5 h-3.5 text-primary" />
     }
   }
 
@@ -116,14 +127,12 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
     loadSystemInfo()
   }, [])
 
-  // 当系统信息加载完成后，生成默认二维码
   useEffect(() => {
     if (systemInfo && selectedIP) {
       generateQRCodeForIP(selectedIP, systemInfo?.port || 7070)
     }
   }, [systemInfo, selectedIP])
 
-  // 初始化完成后自动选择推荐IP
   useEffect(() => {
     if (systemInfo && !selectedIP) {
       const recommendedIP = systemInfo.recommended_ip || 
@@ -137,11 +146,10 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
 
   const handleCopyUrl = async () => {
     if (!currentURL) return
-
     try {
       await copyToClipboard(currentURL)
       setCopied(true)
-      toast.success('地址已复制到剪贴板')
+      toast.success('局域网访问地址已复制')
       setTimeout(() => setCopied(false), 2000)
     } catch (error) {
       toast.error('复制失败')
@@ -150,229 +158,198 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
 
   if (loading || !systemInfo) {
     return (
-      <div className={`bg-card border-l border-border p-6 ${
-        isMobile ? 'w-full h-full' : 'w-80'
-      }`}>
-        <div className="animate-pulse">
-          <div className="h-4 bg-muted rounded w-3/4 mb-4"></div>
-          <div className="h-20 bg-muted rounded mb-4"></div>
-          <div className="h-4 bg-muted rounded w-1/2"></div>
+      <div className={`bg-card/70 border-l border-border/70 p-5 ${isMobile ? 'w-full h-full' : 'w-72 md:w-80'}`}>
+        <div className="animate-pulse space-y-4">
+          <div className="h-4 bg-muted rounded w-1/2" />
+          <div className="h-16 bg-muted rounded-xl" />
+          <div className="h-32 bg-muted rounded-xl" />
         </div>
       </div>
     )
   }
 
   return (
-    <div className={`bg-card border-l border-border flex flex-col ${
-      isMobile ? 'w-full h-full' : 'w-80'
+    <div className={`bg-card/70 backdrop-blur-xl border-l border-border/70 flex flex-col ${
+      isMobile ? 'w-full h-full' : 'w-72 md:w-80 h-full'
     }`}>
-      {/* 头部 */}
-      <div className="p-6 border-b border-border">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-lg">连接信息</h3>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={loadSystemInfo}
-              disabled={loading}
-              className="p-2 rounded-lg hover:bg-accent transition-colors disabled:opacity-50"
-              title="刷新信息"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-            
-            {/* 移动端关闭按钮 */}
-            {isMobile && onClose && (
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={onClose}
-                className="p-2 rounded-lg hover:bg-accent transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </motion.button>
-            )}
-          </div>
+      {/* 头部面板标题 */}
+      <div className="p-4 border-b border-border/70 flex items-center justify-between">
+        <div className="flex items-center space-x-2">
+          <Radio className="w-4 h-4 text-primary" />
+          <h3 className="font-semibold text-xs md:text-sm text-foreground tracking-tight">网络节点与互联</h3>
         </div>
+        <div className="flex items-center space-x-1">
+          <button
+            onClick={loadSystemInfo}
+            disabled={loading}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            title="刷新网络检测"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          {isMobile && onClose && (
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
 
-        {/* IP选择器 */}
-        <div className="space-y-3">
-          <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-            <Network className="w-4 h-4" />
-            <span>网络地址选择</span>
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-4">
+        {/* IP选择器卡片 */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+            <span>当前广播 IP</span>
+            <span className="font-mono text-emerald-500">● 活跃</span>
           </div>
 
           <div className="relative">
             <button
               onClick={() => setShowIPDropdown(!showIPDropdown)}
-              className="w-full bg-background border border-border rounded-lg p-3 flex items-center justify-between hover:bg-accent transition-colors"
+              className="w-full bg-muted/40 hover:bg-muted/70 border border-border/80 rounded-xl p-2.5 flex items-center justify-between transition-colors shadow-xs"
             >
-              <div className="flex items-center space-x-2">
-                {availableIPs.find(ip => ip.ip === selectedIP) && 
-                  getIPTypeIcon(availableIPs.find(ip => ip.ip === selectedIP).type)
-                }
-                <span className="font-mono text-sm">{selectedIP}</span>
-                <span className={`text-xs ${getIPTypeColor(availableIPs.find(ip => ip.ip === selectedIP)?.type || 'other')}`}>
-                  {availableIPs.find(ip => ip.ip === selectedIP)?.name || '未知'}
-                </span>
+              <div className="flex items-center space-x-2 min-w-0">
+                {getIPTypeIcon(availableIPs.find(ip => ip.ip === selectedIP)?.type)}
+                <span className="font-mono text-xs font-semibold text-foreground truncate">{selectedIP}</span>
               </div>
-              <motion.div
-                animate={{ rotate: showIPDropdown ? 180 : 0 }}
-                transition={{ duration: 0.2 }}
-              >
-                <ChevronDown className="w-4 h-4" />
-              </motion.div>
+              <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${showIPDropdown ? 'rotate-180' : ''}`} />
             </button>
 
-            <motion.div
-              initial={false}
-              animate={{
-                height: showIPDropdown ? 'auto' : 0,
-                opacity: showIPDropdown ? 1 : 0
-              }}
-              transition={{ duration: 0.3 }}
-              className="absolute top-full left-0 right-0 z-10 overflow-hidden bg-background border border-border rounded-lg mt-1 shadow-lg"
-            >
-              {showIPDropdown && (
-                <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                  {availableIPs.map((ipInfo, index) => (
-                    <button
-                      key={index}
-                      onClick={() => handleIPChange(ipInfo.ip)}
-                      className={`w-full p-3 text-left hover:bg-accent transition-colors flex items-center space-x-3 ${
-                        selectedIP === ipInfo.ip ? 'bg-accent/50' : ''
-                      }`}
-                    >
+            {/* 下拉列表 */}
+            {showIPDropdown && (
+              <div className="absolute top-full left-0 right-0 z-20 mt-1 bg-popover/95 backdrop-blur-md border border-border/80 rounded-xl shadow-xl overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
+                {availableIPs.map((ipInfo, index) => (
+                  <button
+                    key={index}
+                    onClick={() => handleIPChange(ipInfo.ip)}
+                    className={`w-full p-2.5 text-left text-xs hover:bg-accent transition-colors flex items-center justify-between ${
+                      selectedIP === ipInfo.ip ? 'bg-primary/10 text-primary font-medium' : 'text-foreground'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2 min-w-0">
                       {getIPTypeIcon(ipInfo.type)}
-                      <div className="flex-1">
-                        <div className="font-mono text-sm">{ipInfo.ip}</div>
-                        <div className={`text-xs ${getIPTypeColor(ipInfo.type)}`}>{ipInfo.name}</div>
+                      <div className="truncate">
+                        <div className="font-mono text-xs">{ipInfo.ip}</div>
+                        <div className="text-[10px] text-muted-foreground">{ipInfo.name}</div>
                       </div>
-                      {selectedIP === ipInfo.ip && (
-                        <Check className="w-4 h-4 text-green-500" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </motion.div>
+                    </div>
+                    {selectedIP === ipInfo.ip && <Check className="w-3.5 h-3.5 text-primary flex-shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 局域网地址显示 */}
-        <div className="mt-4">
-          <div className="bg-background border border-border rounded-lg p-3">
-            <div className="flex items-center justify-between">
-              <code className="text-sm font-mono">{currentURL}</code>
-              <motion.button
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                onClick={handleCopyUrl}
-                className="p-1 rounded hover:bg-accent transition-colors"
-              >
-                {copied ? (
-                  <Check className="w-4 h-4 text-green-500" />
-                ) : (
-                  <Copy className="w-4 h-4" />
-                )}
-              </motion.button>
-            </div>
+        {/* 局域网快捷复制卡片 */}
+        <div className="p-3 bg-muted/30 border border-border/70 rounded-xl space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>局域网访问链接</span>
+            <span className="font-mono text-[10px]">HTTP</span>
+          </div>
+          <div className="flex items-center justify-between p-2 bg-background border border-border/60 rounded-lg">
+            <code className="text-xs font-mono text-foreground select-all truncate mr-2">
+              {currentURL}
+            </code>
+            <button
+              onClick={handleCopyUrl}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+              title="复制访问地址"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
 
-
-      </div>
-
-      {/* 二维码区域 */}
-      <div className="p-6 border-b border-border">
-        <button
-          onClick={() => setShowQR(!showQR)}
-          className="w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent transition-colors"
-        >
-          <div className="flex items-center space-x-2">
-            <QrCode className="w-5 h-5" />
-            <span className="font-medium">二维码分享</span>
-          </div>
-          <motion.div
-            animate={{ rotate: showQR ? 180 : 0 }}
-            transition={{ duration: 0.2 }}
+        {/* 扫码互联二维码卡片 */}
+        <div className="border border-border/70 rounded-xl overflow-hidden bg-muted/20">
+          <button
+            onClick={() => setShowQR(!showQR)}
+            className="w-full p-3 flex items-center justify-between hover:bg-muted/40 transition-colors"
           >
-            ▼
-          </motion.div>
-        </button>
+            <div className="flex items-center space-x-2">
+              <QrCode className="w-4 h-4 text-primary" />
+              <span className="text-xs font-semibold text-foreground">手机扫码极速互传</span>
+            </div>
+            <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${showQR ? 'rotate-180' : ''}`} />
+          </button>
 
-        <motion.div
-          initial={false}
-          animate={{
-            height: showQR ? 'auto' : 0,
-            opacity: showQR ? 1 : 0
-          }}
-          transition={{ duration: 0.3 }}
-          className="overflow-hidden"
-        >
           {showQR && currentQRCode && (
-            <div className="mt-4 text-center">
-              <img
-                src={currentQRCode}
-                alt="QR Code"
-                className="mx-auto bg-white p-2 rounded-lg border"
-                style={{ width: '200px', height: '200px' }}
-              />
-              <p className="text-xs text-muted-foreground mt-2">
-                使用手机扫码快速访问
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                当前IP: {selectedIP}
+            <div className="p-3.5 pt-1 text-center border-t border-border/40 bg-card/40">
+              <div 
+                onClick={() => setQrModalOpen(true)}
+                className="group relative inline-block cursor-pointer p-2 rounded-xl bg-slate-100 dark:bg-slate-200/90 border border-border/60 dark:border-white/10 shadow-sm hover:shadow-md transition-all my-1"
+                title="点击放大二维码"
+              >
+                <img
+                  src={currentQRCode}
+                  alt="扫码访问 LanShare"
+                  className="w-28 h-28 mx-auto block rounded-lg mix-blend-multiply"
+                />
+                <div className="absolute inset-0 bg-primary/10 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                  <span className="text-[10px] font-medium bg-background/90 text-foreground px-2 py-0.5 rounded-full shadow-sm">点击放大</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                手机相机扫码免 App 直接互联
               </p>
             </div>
           )}
-        </motion.div>
+        </div>
+
+        {/* 使用提示卡片 */}
+        <div className="p-3 bg-card border border-border/70 rounded-xl text-xs space-y-2.5">
+          <div className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+            多端协同说明
+          </div>
+          <div className="flex items-start space-x-2 text-muted-foreground text-[11px]">
+            <Monitor className="w-3.5 h-3.5 text-blue-500 mt-0.5 flex-shrink-0" />
+            <span>电脑端：浏览器直接访问上方局域网 IP。</span>
+          </div>
+          <div className="flex items-start space-x-2 text-muted-foreground text-[11px]">
+            <Smartphone className="w-3.5 h-3.5 text-emerald-500 mt-0.5 flex-shrink-0" />
+            <span>手机端：扫描二维码，无需安装客户端。</span>
+          </div>
+        </div>
       </div>
 
-      {/* 使用说明 */}
-      <div className="flex-1 p-6">
-        <h4 className="font-medium mb-4">使用说明</h4>
-        
-        <div className="space-y-4 text-sm">
-          <div className="flex items-start space-x-3">
-            <Monitor className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium">电脑端访问</p>
-              <p className="text-muted-foreground">
-                在同一局域网内的电脑浏览器中输入上方地址
-              </p>
+      {/* 底部统计 */}
+      <div className="p-3 border-t border-border/70 bg-card/30 flex items-center justify-between text-xs font-mono text-muted-foreground">
+        <span>节点状态: 正常</span>
+        <span className="text-primary font-medium">{totalFiles} 个文件归档</span>
+      </div>
+
+      {/* 二维码放大弹窗 */}
+      {qrModalOpen && currentQRCode && (
+        <div 
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={() => setQrModalOpen(false)}
+        >
+          <div 
+            className="bg-card border border-border rounded-2xl p-6 max-w-xs w-full shadow-2xl text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-border/60">
+              <span className="text-xs font-semibold text-foreground">手机扫码极速互传</span>
+              <button onClick={() => setQrModalOpen(false)} className="p-1 rounded-md text-muted-foreground hover:text-foreground">
+                <X size={16} />
+              </button>
+            </div>
+            
+            <div className="p-3 bg-white rounded-xl inline-block shadow-md border border-border/60 mx-auto">
+              <img src={currentQRCode} alt="QR Code" className="w-52 h-52 block" />
+            </div>
+
+            <div className="text-xs text-muted-foreground space-y-1">
+              <p className="font-mono font-medium text-foreground">{currentURL}</p>
+              <p className="text-[11px]">确保手机已连接同一局域网 WiFi</p>
             </div>
           </div>
-
-          <div className="flex items-start space-x-3">
-            <Smartphone className="w-5 h-5 text-green-500 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium">手机端访问</p>
-              <p className="text-muted-foreground">
-                扫描二维码或在手机浏览器中输入地址
-              </p>
-            </div>
-          </div>
         </div>
-
-        <div className="mt-6 p-3 bg-accent/50 rounded-lg">
-          <p className="text-xs text-muted-foreground">
-            💡 确保所有设备连接在同一WiFi网络下
-          </p>
-        </div>
-      </div>
-
-      {/* 统计信息 */}
-      <div className="p-4 border-t border-border">
-        <div className="flex justify-between items-center">
-          <div className="text-center flex-1">
-            <div className="text-sm font-bold text-primary">{onlineUsers}</div>
-            <div className="text-xs text-muted-foreground">用户</div>
-          </div>
-          <div className="text-center flex-1">
-            <div className="text-sm font-bold text-green-600">{totalFiles}</div>
-            <div className="text-xs text-muted-foreground">文件</div>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   )
 }

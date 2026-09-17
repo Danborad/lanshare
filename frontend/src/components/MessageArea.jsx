@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Send, Image, Paperclip, Smile, Copy, Check, Trash2, X, Download, Eye } from 'lucide-react'
+import { Send, Image, Paperclip, Copy, Check, Trash2, X, Download, Eye, CornerDownLeft, User } from 'lucide-react'
 import { messageAPI } from '../utils/api'
 import { useSocket } from '../contexts/SocketContext'
 import { formatTime, formatFileSize } from '../utils'
@@ -24,7 +24,6 @@ const MessageArea = ({ messages, onSendMessage }) => {
   const imageInputRef = useRef(null)
   const { currentChannel, socket } = useSocket()
 
-  // 自动滚动到底部（仅在消息容器内部滚动）
   const scrollToBottom = () => {
     if (messagesContainerRef.current) {
       messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight
@@ -32,24 +31,18 @@ const MessageArea = ({ messages, onSendMessage }) => {
   }
 
   useEffect(() => {
-    // 延迟滚动，确保 DOM 更新完成
     const timer = setTimeout(scrollToBottom, 50)
     return () => clearTimeout(timer)
   }, [messages])
 
-  // 保存用户名
   useEffect(() => {
     localStorage.setItem('senderName', senderName)
   }, [senderName])
 
-  // 监听WebSocket事件
   useEffect(() => {
     if (!socket) return
 
-    // 监听消息删除事件
-    const handleMessageDeleted = (data) => {
-      console.log('收到消息删除事件:', data)
-      // 重新加载消息列表
+    const handleMessageDeleted = () => {
       onSendMessage && onSendMessage()
     }
 
@@ -60,127 +53,41 @@ const MessageArea = ({ messages, onSendMessage }) => {
     }
   }, [socket, onSendMessage])
 
-  // 复制消息到剪贴板
   const copyMessage = async (messageContent, messageId) => {
     try {
-      // 方法1: 尝试使用现代 Clipboard API
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(messageContent)
         setCopiedMessageId(messageId)
         toast.success('已复制到剪贴板')
-
-        // 2秒后清除复制状态
-        setTimeout(() => {
-          setCopiedMessageId(null)
-        }, 2000)
+        setTimeout(() => setCopiedMessageId(null), 2000)
         return
       }
-
-      // 方法2: 降级方案 - 使用传统的 execCommand
+      
       const textArea = document.createElement('textarea')
       textArea.value = messageContent
       textArea.style.position = 'fixed'
       textArea.style.top = '-9999px'
       textArea.style.left = '-9999px'
-      textArea.style.opacity = '0'
       document.body.appendChild(textArea)
-      
       textArea.focus()
       textArea.select()
-      
-      try {
-        const successful = document.execCommand('copy')
-        if (successful) {
-          setCopiedMessageId(messageId)
-          toast.success('已复制到剪贴板')
-          
-          setTimeout(() => {
-            setCopiedMessageId(null)
-          }, 2000)
-        } else {
-          throw new Error('execCommand 复制失败')
-        }
-      } finally {
-        document.body.removeChild(textArea)
-      }
+      document.execCommand('copy')
+      document.body.removeChild(textArea)
+      setCopiedMessageId(messageId)
+      toast.success('已复制到剪贴板')
+      setTimeout(() => setCopiedMessageId(null), 2000)
     } catch (error) {
-      console.error('复制失败:', error)
-      
-      // 方法3: 最终降级方案 - 创建一个可选择的文本区域
-      try {
-        const messageElement = document.createElement('div')
-        messageElement.textContent = messageContent
-        messageElement.style.position = 'fixed'
-        messageElement.style.top = '50%'
-        messageElement.style.left = '50%'
-        messageElement.style.transform = 'translate(-50%, -50%)'
-        messageElement.style.backgroundColor = 'white'
-        messageElement.style.padding = '20px'
-        messageElement.style.border = '2px solid #ccc'
-        messageElement.style.borderRadius = '8px'
-        messageElement.style.zIndex = '10000'
-        messageElement.style.maxWidth = '80%'
-        messageElement.style.maxHeight = '80%'
-        messageElement.style.overflow = 'auto'
-        messageElement.style.whiteSpace = 'pre-wrap'
-        messageElement.style.wordBreak = 'break-word'
-        
-        const closeBtn = document.createElement('button')
-        closeBtn.textContent = '关闭'
-        closeBtn.style.marginTop = '10px'
-        closeBtn.style.padding = '5px 15px'
-        closeBtn.style.backgroundColor = '#3b82f6'
-        closeBtn.style.color = 'white'
-        closeBtn.style.border = 'none'
-        closeBtn.style.borderRadius = '4px'
-        closeBtn.style.cursor = 'pointer'
-        closeBtn.onclick = () => document.body.removeChild(messageElement)
-        
-        const instruction = document.createElement('p')
-        instruction.textContent = '请手动选择并复制以下文本（Ctrl+C 或 Cmd+C）：'
-        instruction.style.marginBottom = '10px'
-        instruction.style.fontWeight = 'bold'
-        
-        const contentDiv = document.createElement('div')
-        contentDiv.textContent = messageContent
-        contentDiv.style.padding = '10px'
-        contentDiv.style.backgroundColor = '#f3f4f6'
-        contentDiv.style.borderRadius = '4px'
-        contentDiv.style.userSelect = 'text'
-        contentDiv.style.cursor = 'text'
-        
-        messageElement.innerHTML = ''
-        messageElement.appendChild(instruction)
-        messageElement.appendChild(contentDiv)
-        messageElement.appendChild(closeBtn)
-        
-        document.body.appendChild(messageElement)
-        
-        // 选择文本
-        const range = document.createRange()
-        range.selectNodeContents(contentDiv)
-        const selection = window.getSelection()
-        selection.removeAllRanges()
-        selection.addRange(range)
-        
-        toast('请手动复制选中的文本', { duration: 3000 })
-      } catch (fallbackError) {
-        console.error('降级方案也失败了:', fallbackError)
-        toast.error('无法复制，请手动选择文本复制')
-      }
+      toast.error('复制失败，请手动选择复制')
     }
   }
 
-  // 删除消息
   const deleteMessage = async (messageId) => {
     try {
       setDeletingMessageId(messageId)
       await messageAPI.deleteMessage(messageId)
       toast.success('消息已删除')
-      // 重新加载消息列表
       onSendMessage && onSendMessage()
     } catch (error) {
-      console.error('删除消息失败:', error)
       toast.error('删除消息失败')
     } finally {
       setDeletingMessageId(null)
@@ -206,9 +113,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
 
       setNewMessage('')
       onSendMessage && onSendMessage()
-
     } catch (error) {
-      console.error('发送消息失败:', error)
       toast.error('发送消息失败')
     }
   }
@@ -216,42 +121,41 @@ const MessageArea = ({ messages, onSendMessage }) => {
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      handleSendMessage(e)
+      if (selectedFiles.length > 0) {
+        handleSendFiles()
+      } else {
+        handleSendMessage(e)
+      }
     }
   }
 
-  // 处理文件选择
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files)
     if (files.length > 0) {
-      setSelectedFiles(files)
+      setSelectedFiles(prev => [...prev, ...files])
     }
   }
 
-  // 处理图片选择
   const handleImageSelect = (e) => {
     const files = Array.from(e.target.files)
     if (files.length > 0) {
-      setSelectedFiles(files)
+      setSelectedFiles(prev => [...prev, ...files])
     }
   }
 
-  // 移除选中的文件
   const removeSelectedFile = (index) => {
     setSelectedFiles(prev => prev.filter((_, i) => i !== index))
   }
 
-  // 发送文件消息
   const handleSendFiles = async () => {
     if (selectedFiles.length === 0) return
 
-    const filesToSend = [...selectedFiles] // 创建副本避免状态冲突
+    const filesToSend = [...selectedFiles]
     const fileCount = filesToSend.length
 
     setUploading(true)
     try {
       let successCount = 0
-      
       for (const file of filesToSend) {
         try {
           const formData = new FormData()
@@ -263,35 +167,64 @@ const MessageArea = ({ messages, onSendMessage }) => {
           await messageAPI.sendFileMessage(formData)
           successCount++
         } catch (fileError) {
-          console.error(`文件 ${file.name} 发送失败:`, fileError)
           toast.error(`${file.name} 发送失败`)
         }
       }
 
-      // 等待一小段时间确保所有文件发送完成
       await new Promise(resolve => setTimeout(resolve, 100))
-
-      // 清空状态
       setSelectedFiles([])
       setNewMessage('')
-      
-      // 刷新消息列表
       onSendMessage && onSendMessage()
       
-      // 显示发送结果
       if (successCount > 0) {
-        toast.success(`成功发送 ${successCount} 个文件${successCount < fileCount ? `，${fileCount - successCount} 个失败` : ''}`)
+        toast.success(`成功发送 ${successCount} 个文件`)
       }
-
     } catch (error) {
-      console.error('发送文件失败:', error)
       toast.error('发送文件失败')
     } finally {
       setUploading(false)
     }
   }
 
-  // 渲染文件消息
+  const handleImagePaste = (e) => {
+    const items = e.clipboardData?.items
+    if (!items || items.length === 0) return
+
+    const newPastedFiles = []
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) {
+          const ext = file.type.split('/')[1] || 'png'
+          const namedFile = new File([file], file.name && file.name !== 'image.png' ? file.name : `screenshot_${Date.now()}.${ext}`, { type: file.type })
+          newPastedFiles.push(namedFile)
+        }
+      }
+    }
+
+    if (newPastedFiles.length > 0) {
+      e.preventDefault()
+      setSelectedFiles(prev => [...prev, ...newPastedFiles])
+      toast.success(`已添加 ${newPastedFiles.length} 张剪贴板图片`)
+    }
+  }
+
+  const handleDragOver = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  const handleDrop = (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const files = Array.from(e.dataTransfer?.files || [])
+    if (files.length > 0) {
+      setSelectedFiles(prev => [...prev, ...files])
+      toast.success(`已拖入 ${files.length} 个文件`)
+    }
+  }
+
   const renderFileMessage = (message) => {
     const fileType = message.file_type || 'unknown'
     const fileName = message.file_name || '未知文件'
@@ -302,82 +235,59 @@ const MessageArea = ({ messages, onSendMessage }) => {
     const isAudio = fileType.includes('audio')
 
     return (
-      <div className="mt-2 p-3 bg-gray-50 rounded-lg border">
+      <div className="mt-2 p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2">
         <div className="flex items-center space-x-3">
-          {/* 文件图标或预览 */}
-          <div className="flex-shrink-0">
-            {isImage ? (
-              <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
-                <Image className="w-6 h-6 text-blue-600" />
-              </div>
-            ) : isVideo ? (
-              <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
-                <svg className="w-6 h-6 text-purple-600" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M8 5v14l11-7z"/>
-                </svg>
-              </div>
-            ) : isAudio ? (
-              <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
-                <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" />
-                </svg>
-              </div>
-            ) : (
-              <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center">
-                <Paperclip className="w-6 h-6 text-gray-600" />
-              </div>
-            )}
+          <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+            {isImage ? <Image className="w-5 h-5" /> : <Paperclip className="w-5 h-5" />}
           </div>
 
-          {/* 文件信息 */}
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-900 truncate">{fileName}</p>
-            <p className="text-xs text-gray-500">{formatFileSize(fileSize)} • {fileType}</p>
+            <p className="text-xs md:text-sm font-semibold text-foreground truncate">{fileName}</p>
+            <p className="text-[11px] text-muted-foreground font-mono">{formatFileSize(fileSize)}</p>
           </div>
 
-          {/* 操作按钮 */}
           <div className="flex items-center space-x-1">
             {(isImage || isVideo || isAudio) && (
               <button
                 onClick={() => setPreviewFile({
-                  id: message.id,  // 使用消息ID而不是文件ID
+                  id: message.id,
                   filename: fileName,
                   file_type: isImage ? 'image' : isVideo ? 'video' : 'audio',
                   file_size: fileSize,
                   original_filename: fileName,
-                  is_chat_file: true  // 标记为聊天文件
+                  is_chat_file: true
                 })}
-                className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                className="p-1.5 rounded-lg bg-muted hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors text-xs"
                 title="预览"
               >
-                <Eye size={16} />
+                <Eye size={14} />
               </button>
             )}
             
             <a
               href={`/api/messages/${message.id}/file/download`}
-              className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded transition-colors"
-              title="下载"
+              className="p-1.5 rounded-lg bg-muted hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
+              title="下载附件"
             >
-              <Download size={16} />
+              <Download size={14} />
             </a>
           </div>
         </div>
 
-        {/* 图片预览 */}
+        {/* 图片缩略直览 */}
         {isImage && message.id && (
-          <div className="mt-3">
+          <div className="overflow-hidden rounded-lg border border-border/50 bg-background/50 max-h-56 flex items-center justify-center">
             <img
               src={`/api/messages/${message.id}/file/preview`}
               alt={fileName}
-              className="max-w-full h-auto max-h-64 rounded-lg border cursor-pointer"
+              className="max-w-full max-h-56 object-contain cursor-pointer hover:opacity-95 transition-opacity"
               onClick={() => setPreviewFile({
-                id: message.id,  // 使用消息ID
+                id: message.id,
                 filename: fileName,
                 file_type: 'image',
                 file_size: fileSize,
                 original_filename: fileName,
-                is_chat_file: true  // 标记为聊天文件
+                is_chat_file: true
               })}
             />
           </div>
@@ -386,263 +296,189 @@ const MessageArea = ({ messages, onSendMessage }) => {
     )
   }
 
-  const handleImagePaste = async (e) => {
-    const items = e.clipboardData?.items
-    if (!items) return
-
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile()
-        if (file) {
-          // 这里可以实现图片上传功能
-          toast.success('图片粘贴功能开发中...')
-        }
-      }
-    }
-  }
-
   return (
-    <div className="h-full flex flex-col">
-      {/* 消息列表 */}
+    <div className="h-full flex flex-col bg-background">
+      {/* 消息滚动列表 */}
       <div
         ref={messagesContainerRef}
         className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-6"
       >
-        <div className="max-w-4xl mx-auto">
-          <div className="space-y-3 md:space-y-4">
-            <AnimatePresence>
-              {messages.map((message) => (
-                <motion.div
-                  key={message.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-card border border-border rounded-xl p-3 md:p-4 group relative"
-                >
-                  {/* 按钮组 */}
-                  <div className="absolute top-2 right-2 flex items-center space-x-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-200 z-10">
-                    {/* 复制按钮 - 只对文本消息显示 */}
-                    {message.message_type !== 'file' && (
-                      <motion.button
-                        whileHover={{ scale: 1.1 }}
-                        whileTap={{ scale: 0.9 }}
-                        onClick={() => copyMessage(message.content, message.id)}
-                        className="p-1.5 rounded-lg bg-accent/80 hover:bg-accent transition-colors"
-                        title="复制消息"
-                      >
-                        {copiedMessageId === message.id ? (
-                          <Check className="w-3 h-3 md:w-4 md:h-4 text-green-600" />
-                        ) : (
-                          <Copy className="w-3 h-3 md:w-4 md:h-4 text-muted-foreground" />
-                        )}
-                      </motion.button>
-                    )}
-
-                    {/* 删除按钮 */}
-                    <motion.button
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => setDeleteConfirm(message.id)}
-                      disabled={deletingMessageId === message.id}
-                      className="p-1.5 rounded-lg bg-accent/80 hover:bg-red-100 hover:text-red-600 transition-colors disabled:opacity-50"
-                      title="删除消息"
+        <div className="max-w-3xl mx-auto space-y-3">
+          <AnimatePresence>
+            {messages.map((message) => (
+              <motion.div
+                key={message.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="group relative bg-card hover:bg-card/90 border border-border/70 rounded-xl p-3 md:p-4 shadow-sm transition-all"
+              >
+                {/* 悬浮轻量操作区 */}
+                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {message.message_type !== 'file' && (
+                    <button
+                      onClick={() => copyMessage(message.content, message.id)}
+                      className="p-1 rounded-md bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                      title="复制"
                     >
-                      <Trash2 className="w-3 h-3 md:w-4 md:h-4" />
-                    </motion.button>
+                      {copiedMessageId === message.id ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setDeleteConfirm(message.id)}
+                    disabled={deletingMessageId === message.id}
+                    className="p-1 rounded-md bg-muted text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    title="删除"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-start space-x-3">
+                  <div className="w-8 h-8 rounded-full bg-primary/15 text-primary font-bold text-xs flex items-center justify-center flex-shrink-0 border border-primary/20">
+                    {message.sender_name?.charAt(0) || '匿'}
                   </div>
 
-                  <div className="flex items-start space-x-2 md:space-x-3">
-                    {/* 用户头像 */}
-                    <div className="w-7 h-7 md:w-8 md:h-8 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                      <span className="text-xs md:text-sm font-medium text-primary-foreground">
-                        {message.sender_name?.charAt(0) || '匿'}
+                  <div className="flex-1 min-w-0 pr-12">
+                    <div className="flex items-center space-x-2 mb-1">
+                      <span className="font-semibold text-xs text-foreground">
+                        {message.sender_name}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground font-mono">
+                        {formatTime(message.send_time)}
                       </span>
                     </div>
 
-                    {/* 消息内容 */}
-                    <div className="flex-1 min-w-0 pr-8">
-                      <div className="flex items-center space-x-2 mb-1 md:mb-2">
-                        <span className="font-medium text-sm">
-                          {message.sender_name}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatTime(message.send_time)}
-                        </span>
-                      </div>
-
-                      <div className="prose prose-sm max-w-none">
-                        {message.message_type === 'file' ? (
-                          <div className="space-y-2">
-                            <p className="text-foreground text-sm md:text-base">
-                              {message.content}
-                            </p>
-                            {renderFileMessage(message)}
-                          </div>
-                        ) : (
-                          <p className="text-foreground whitespace-pre-wrap break-words text-sm md:text-base">
-                            {message.content}
-                          </p>
-                        )}
-                      </div>
+                    <div className="text-xs md:text-sm text-foreground/90 leading-relaxed break-words">
+                      {message.message_type === 'file' ? (
+                        <div>
+                          {message.content && <p className="mb-1">{message.content}</p>}
+                          {renderFileMessage(message)}
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-wrap">{message.content}</p>
+                      )}
                     </div>
                   </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-
-            {/* 空状态 */}
-            {messages.length === 0 && (
-              <div className="text-center py-8 md:py-12">
-                <div className="w-12 h-12 md:w-16 md:h-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Send className="w-6 h-6 md:w-8 md:h-8 text-muted-foreground" />
                 </div>
-                <p className="text-base md:text-lg font-medium text-muted-foreground">暂无消息</p>
-                <p className="text-sm text-muted-foreground mt-2">
-                  发送第一条消息开始聊天
-                </p>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+
+          {messages.length === 0 && (
+            <div className="text-center py-16">
+              <div className="w-12 h-12 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
+                <Send className="w-5 h-5" />
               </div>
-            )}
-          </div>
+              <p className="text-sm font-medium text-foreground">暂无即时留言</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                在下方输入内容或粘贴截图，局域网所有用户即刻可见
+              </p>
+            </div>
+          )}
           <div ref={messagesEndRef} />
         </div>
       </div>
 
-      {/* 消息输入区域 */}
-      <div className="border-t border-border p-3 md:p-4">
-        <div className="max-w-4xl mx-auto">
-          {/* 用户名输入 */}
-          <div className="flex items-center space-x-2 md:space-x-4 mb-3 md:mb-4">
-            <label className="text-sm font-medium text-muted-foreground flex-shrink-0">
-              用户名:
-            </label>
-            <input
-              type="text"
-              value={senderName}
-              onChange={(e) => setSenderName(e.target.value)}
-              className="flex-1 px-3 py-1 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-              placeholder="输入您的用户名"
-              maxLength={20}
-            />
-          </div>
-
-          {/* 消息输入框 */}
-          <form onSubmit={handleSendMessage} className="flex items-end space-x-2 md:space-x-3">
-            <div className="flex-1">
-              <textarea
-                value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
-                onKeyPress={handleKeyPress}
-                onPaste={handleImagePaste}
-                className="w-full px-3 md:px-4 py-2 md:py-3 bg-background border border-border rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 text-sm md:text-base"
-                placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
-                rows={1}
-                style={{ minHeight: '40px', maxHeight: '120px' }}
-                onInput={(e) => {
-                  e.target.style.height = 'auto'
-                  e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'
-                }}
+      {/* 底部输入交互区域 */}
+      <div 
+        className="border-t border-border/70 p-3 md:p-4 bg-card/40 backdrop-blur-md"
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
+        <div className="max-w-3xl mx-auto space-y-2.5">
+          {/* 用户名设置条 */}
+          <div className="flex items-center justify-between">
+            <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-muted/60 border border-border/50 text-xs">
+              <User className="w-3 h-3 text-muted-foreground" />
+              <span className="text-muted-foreground text-[11px]">发言昵称:</span>
+              <input
+                type="text"
+                value={senderName}
+                onChange={(e) => setSenderName(e.target.value)}
+                className="bg-transparent border-none text-xs font-medium text-foreground focus:outline-none w-24"
+                placeholder="我的昵称"
+                maxLength={20}
               />
             </div>
-
-            {/* 工具按钮 */}
-            <div className="flex items-center space-x-1 md:space-x-2">
-              {/* 图片上传按钮 */}
-              <button
-                type="button"
-                className="p-2 rounded-lg hover:bg-accent transition-colors"
-                title="上传图片"
-                onClick={() => imageInputRef.current?.click()}
-              >
-                <Image className="w-4 h-4 md:w-5 md:h-5 text-muted-foreground" />
-              </button>
-
-              {/* 文件上传按钮 */}
-              <button
-                type="button"
-                className="p-2 rounded-lg hover:bg-accent transition-colors"
-                title="添加附件"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Paperclip className="w-4 h-4 md:w-5 md:h-5 text-muted-foreground" />
-              </button>
-
-              {/* 发送按钮 */}
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                type="submit"
-                disabled={(!newMessage.trim() && selectedFiles.length === 0) || uploading}
-                className="p-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                onClick={selectedFiles.length > 0 ? (e) => { e.preventDefault(); handleSendFiles(); } : undefined}
-              >
-                {uploading ? (
-                  <div className="w-4 h-4 md:w-5 md:h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4 md:w-5 md:h-5" />
-                )}
-              </motion.button>
+            <div className="text-[11px] text-muted-foreground hidden sm:block">
+              支持直接粘贴截图 (<kbd className="px-1 py-0.2 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd>)
             </div>
-          </form>
+          </div>
 
-          {/* 隐藏的文件输入框 */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            multiple
-            onChange={handleFileSelect}
-            accept="*/*"
-          />
-
-          <input
-            ref={imageInputRef}
-            type="file"
-            className="hidden"
-            multiple
-            onChange={handleImageSelect}
-            accept="image/*"
-          />
-
-          {/* 选中文件显示 */}
+          {/* 待发附件列表 */}
           {selectedFiles.length > 0 && (
-            <div className="mt-3 p-3 bg-gray-50 rounded-lg border">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-medium text-gray-700">
-                  已选择 {selectedFiles.length} 个文件
-                </span>
-                <button
-                  onClick={() => setSelectedFiles([])}
-                  className="text-xs text-gray-500 hover:text-red-600"
-                >
-                  清空
-                </button>
+            <div className="p-2.5 bg-card border border-border/80 rounded-xl space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+                <span>待发送附件 ({selectedFiles.length})</span>
+                <button onClick={() => setSelectedFiles([])} className="hover:text-destructive">全部清除</button>
               </div>
-              <div className="space-y-2 max-h-32 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar">
                 {selectedFiles.map((file, index) => (
-                  <div key={index} className="flex items-center space-x-2 text-sm">
-                    <div className="w-6 h-6 bg-blue-100 rounded flex items-center justify-center flex-shrink-0">
-                      {file.type.startsWith('image/') ? (
-                        <Image className="w-3 h-3 text-blue-600" />
-                      ) : (
-                        <Paperclip className="w-3 h-3 text-blue-600" />
-                      )}
-                    </div>
-                    <span className="flex-1 truncate text-gray-700">{file.name}</span>
-                    <span className="text-xs text-gray-500">{formatFileSize(file.size)}</span>
-                    <button
-                      onClick={() => removeSelectedFile(index)}
-                      className="text-gray-400 hover:text-red-600 p-1"
-                    >
-                      <X size={14} />
+                  <span key={index} className="inline-flex items-center space-x-1 px-2 py-1 rounded-md bg-muted text-xs text-foreground font-mono">
+                    <span className="truncate max-w-[140px]">{file.name}</span>
+                    <button onClick={() => removeSelectedFile(index)} className="hover:text-destructive ml-1">
+                      <X size={12} />
                     </button>
-                  </div>
+                  </span>
                 ))}
               </div>
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground mt-2">
-            支持粘贴图片和文件拖拽
-          </p>
+          {/* 富交互输入卡片 */}
+          <form 
+            onSubmit={selectedFiles.length > 0 ? (e) => { e.preventDefault(); handleSendFiles(); } : handleSendMessage} 
+            className="bg-card border border-border/80 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 rounded-xl p-2.5 shadow-sm transition-all"
+          >
+            <textarea
+              value={newMessage}
+              onChange={(e) => setNewMessage(e.target.value)}
+              onKeyPress={handleKeyPress}
+              onPaste={handleImagePaste}
+              className="w-full bg-transparent border-none resize-none focus:outline-none text-xs md:text-sm text-foreground placeholder:text-muted-foreground/60 min-h-[50px] max-h-[120px] custom-scrollbar"
+              placeholder="输入消息，按 Enter 发送，Shift + Enter 换行..."
+              rows={2}
+            />
+
+            <div className="flex items-center justify-between pt-1 border-t border-border/40">
+              <div className="flex items-center space-x-1">
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  title="添加图片"
+                >
+                  <Image className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  title="添加文件附件"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={(!newMessage.trim() && selectedFiles.length === 0) || uploading}
+                className="px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg font-medium text-xs hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center space-x-1.5 shadow-sm"
+              >
+                {uploading ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <span>发送</span>
+                    <CornerDownLeft className="w-3 h-3 opacity-70" />
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+
+          <input ref={fileInputRef} type="file" className="hidden" multiple onChange={handleFileSelect} accept="*/*" />
+          <input ref={imageInputRef} type="file" className="hidden" multiple onChange={handleImageSelect} accept="image/*" />
         </div>
       </div>
 
@@ -653,7 +489,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
             onClick={() => setDeleteConfirm(null)}
           >
             <motion.div
@@ -661,22 +497,22 @@ const MessageArea = ({ messages, onSendMessage }) => {
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-card border border-border rounded-xl p-4 md:p-6 max-w-lg md:max-w-md w-full mx-4"
+              className="bg-card border border-border rounded-2xl p-6 max-w-sm w-full shadow-2xl"
             >
-              <h3 className="text-lg font-semibold mb-4">确认删除</h3>
-              <p className="text-muted-foreground mb-6">
-                确定要删除这条消息吗？此操作无法撤销。
+              <h3 className="text-base font-semibold mb-2">删除这条消息？</h3>
+              <p className="text-xs text-muted-foreground mb-5">
+                若包含附件文件，服务器物理文件将同步彻底清除。
               </p>
-              <div className="flex space-x-3 justify-end">
+              <div className="flex space-x-2 justify-end">
                 <button
                   onClick={() => setDeleteConfirm(null)}
-                  className="px-4 py-2 rounded-lg border border-border hover:bg-accent transition-colors"
+                  className="px-4 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors"
                 >
                   取消
                 </button>
                 <button
                   onClick={() => deleteMessage(deleteConfirm)}
-                  className="px-4 py-2 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+                  className="px-4 py-2 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium hover:bg-destructive/90 transition-colors"
                 >
                   确认删除
                 </button>
@@ -686,7 +522,6 @@ const MessageArea = ({ messages, onSendMessage }) => {
         )}
       </AnimatePresence>
 
-      {/* 文件预览组件 */}
       <NewFilePreview
         file={previewFile}
         isOpen={!!previewFile}

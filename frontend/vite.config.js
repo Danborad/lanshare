@@ -21,11 +21,11 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:5007',
+        target: process.env.VITE_BACKEND_URL || 'http://localhost:7070',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'http://localhost:5007',
+        target: process.env.VITE_BACKEND_URL || 'http://localhost:7070',
         changeOrigin: true,
         ws: true,
       },

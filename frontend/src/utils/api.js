@@ -59,7 +59,7 @@ api.interceptors.response.use(
 // 系统信息API
 export const systemAPI = {
   getInfo: () => api.get('/system/info'),
-  generateQRCode: (ip, port = 7070) => api.post('/system/qrcode', { ip, port }),
+  generateQRCode: (ip, port = 7070, url) => api.post('/system/qrcode', { ip, port, url }),
   getVersion: () => api.get('/system/version'),
   checkUpdate: () => api.get('/system/check-update')
 }
@@ -82,6 +82,7 @@ export const fileAPI = {
   downloadFile: (fileId) => `/api/files/${fileId}/download`,
   previewFile: (fileId) => `/api/files/${fileId}/preview`,
   deleteFile: (fileId) => api.delete(`/files/${fileId}`),
+  extendExpiry: (fileId, days = 15) => api.post(`/files/${fileId}/extend`, { days }),
 }
 
 // 消息API

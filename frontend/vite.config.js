@@ -1,9 +1,18 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import legacy from '@vitejs/plugin-legacy'
 import path from 'path'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // 兼容旧版安卓 WebView（Android 5.1 等）：自动生成 ES5 + Polyfill 的 nomodule 降级包
+    legacy({
+      targets: ['chrome >= 49', 'android >= 5.1', 'safari >= 10', 'ios >= 10', 'firefox >= 52', 'edge >= 79'],
+      modernPolyfills: true,
+      renderLegacyChunks: true,
+    }),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

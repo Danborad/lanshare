@@ -1,5 +1,14 @@
 # 更新日志
 
+## [v1.3.5] - 2026-09-18
+
+### 📱 旧设备兼容性修复
+- **Android 5.1 及老旧 WebView 白屏修复**: 集成 `@vitejs/plugin-legacy` 双通道构建
+  - 现代浏览器加载 ES2020 高性能产物，老设备自动回退执行 ES5 + CoreJS Polyfill 降级包（`nomodule` 机制）
+  - 兼容目标覆盖 Chrome ≥ 49 / Android ≥ 5.1 / iOS ≥ 10 / Safari ≥ 10 / Firefox ≥ 52
+  - 引入 `whatwg-fetch` 补齐老 WebView 缺失的原生 `fetch` API
+  - 修复后老设备打开页面不再白屏，可正常进行文件传输与聊天
+
 ## [v1.3.4] - 2026-09-18
 
 ### 🐛 Bug修复

@@ -24,6 +24,15 @@ export const clearAuthToken = () => {
   sessionStorage.removeItem('lanshare_auth')
 }
 
+// 为浏览器直链（<a href> / window.open）补齐认证信息
+// 这类请求由浏览器发起，无法附加 Authorization 请求头，需要把 token 放进 URL
+export const withAuthToken = (url) => {
+  const token = getAuthToken()
+  if (!token || url.includes('token=')) return url
+  const separator = url.includes('?') ? '&' : '?'
+  return `${url}${separator}token=${encodeURIComponent(token)}`
+}
+
 // 请求拦截器
 api.interceptors.request.use(
   (config) => {
@@ -79,8 +88,8 @@ export const fileAPI = {
       console.log(`上传进度: ${percentCompleted}%`)
     },
   }),
-  downloadFile: (fileId) => `/api/files/${fileId}/download`,
-  previewFile: (fileId) => `/api/files/${fileId}/preview`,
+  downloadFile: (fileId) => withAuthToken(`/api/files/${fileId}/download`),
+  previewFile: (fileId) => withAuthToken(`/api/files/${fileId}/preview`),
   deleteFile: (fileId) => api.delete(`/files/${fileId}`),
   extendExpiry: (fileId, days = 15) => api.post(`/files/${fileId}/extend`, { days }),
 }

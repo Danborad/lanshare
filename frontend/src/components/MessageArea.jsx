@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Send, Image, Paperclip, Copy, Check, Trash2, X, Download, Eye, CornerDownLeft, User } from 'lucide-react'
-import { messageAPI } from '../utils/api'
+import { messageAPI, withAuthToken } from '../utils/api'
 import { useSocket } from '../contexts/SocketContext'
 import { formatTime, formatFileSize } from '../utils'
 import toast from 'react-hot-toast'
@@ -265,7 +265,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
             )}
             
             <a
-              href={`/api/messages/${message.id}/file/download`}
+              href={withAuthToken(`/api/messages/${message.id}/file/download`)}
               className="p-1.5 rounded-lg bg-muted hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
               title="下载附件"
             >
@@ -278,7 +278,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
         {isImage && message.id && (
           <div className="overflow-hidden rounded-lg border border-border/50 bg-background/50 max-h-56 flex items-center justify-center">
             <img
-              src={`/api/messages/${message.id}/file/preview`}
+              src={withAuthToken(`/api/messages/${message.id}/file/preview`)}
               alt={fileName}
               className="max-w-full max-h-56 object-contain cursor-pointer hover:opacity-95 transition-opacity"
               onClick={() => setPreviewFile({

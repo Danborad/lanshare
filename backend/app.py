@@ -76,16 +76,8 @@ def check_password_auth():
     # 跳过密码设置更新端点（需要特殊处理）
     if path == '/api/settings/password' and request.method == 'PUT':
         return None
-    # 跳过聊天文件预览和下载端点（公开访问）
-    if path.startswith('/api/messages/') and path.endswith('/file/preview'):
-        return None
-    if path.startswith('/api/messages/') and path.endswith('/file/download'):
-        return None
-    
-    # 跳过文件预览端点
-    if '/api/files/' in path and '/preview' in path:
-        return None
-    
+    # 文件预览与聊天附件同样需要鉴权（文件内容不可公开访问）
+    # 前端会在 <img>/<video> 的 src 上附带 ?token= 通过校验
     # 检查密码设置
     try:
         settings_file = Config.SETTINGS_FILE
@@ -108,11 +100,18 @@ def check_password_auth():
             return None
             
         # 检查是否已验证
+        # 下载类请求由浏览器通过 <a href> 直接跳转，无法携带 Authorization 请求头，
+        # 因此同时支持从 URL 查询参数 ?token= 读取凭证
+        token = None
         auth_header = request.headers.get('Authorization')
-        if not auth_header or not auth_header.startswith('Bearer '):
+        if auth_header and auth_header.startswith('Bearer '):
+            token = auth_header.split(' ', 1)[1].strip()
+        if not token:
+            token = (request.args.get('token') or '').strip()
+
+        if not token:
             return jsonify({'error': '需要密码验证'}), 401
-            
-        token = auth_header.split(' ')[1]
+
         if token != 'authenticated':
             return jsonify({'error': '密码验证失败'}), 401
             

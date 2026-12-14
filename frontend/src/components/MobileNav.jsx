@@ -1,12 +1,11 @@
 import React from 'react'
 import { motion } from 'framer-motion'
-import { 
-  Menu, 
-  Wifi, 
+import {
+  Menu,
   Info,
-  Settings,
   Moon,
-  Sun
+  Sun,
+  Zap
 } from 'lucide-react'
 import { useSocket } from '../contexts/SocketContext'
 import { useTheme } from '../contexts/ThemeContext'
@@ -16,64 +15,52 @@ const MobileNav = ({ onToggleSidebar, onToggleConnectionInfo }) => {
   const { theme, toggleTheme } = useTheme()
 
   return (
-    <div className="bg-card border-b border-border px-4 py-3 flex items-center justify-between md:hidden">
-      {/* 左侧：菜单和状态 */}
-      <div className="flex items-center space-x-3">
+    <div className="bg-card/80 backdrop-blur-md border-b border-border/70 px-3 py-2.5 flex items-center justify-between md:hidden flex-shrink-0">
+      {/* 左侧：菜单和品牌状态 */}
+      <div className="flex items-center space-x-2.5">
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={onToggleSidebar}
-          className="p-2 rounded-lg hover:bg-accent transition-colors"
+          className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+          aria-label="打开频道侧边栏"
         >
           <Menu className="w-5 h-5" />
         </motion.button>
-        
+
         <div className="flex items-center space-x-2">
-          {/* LanShare 图标 */}
-          <div className="w-6 h-6 rounded-md overflow-hidden flex items-center justify-center">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 1024 1024"
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-6 h-6 fill-current text-black dark:text-white"
-            >
-              <path d="M852 0 172 0C77.408 0 0 77.408 0 172l0 680c0 94.592 77.408 172 172 172l680 0c94.592 0 172-77.408 172-172L1024 172C1024 77.408 946.592 0 852 0zM843.68 807.68c-113.344 37.344-334.656 110.016-376 120.32s-84 27.68-108-41.664c0 0-204-602.656-222.656-656S100.16 144.864 142.336 128c97.376-38.88 198.656-88.512 217.344-32 16.704 50.56 194.656 608 194.656 608s209.344-73.664 266.656-89.664 76.992-26.656 92 52S956.992 770.336 843.68 807.68z"/>
-            </svg>
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-primary-foreground shadow-sm shadow-primary/20">
+            <Zap className="w-3.5 h-3.5 fill-current" />
           </div>
-          <div>
-            <h1 className="font-semibold text-sm">LanShare</h1>
-          </div>
+          <h1 className="font-bold text-sm text-foreground tracking-tight">LanShare</h1>
         </div>
-        
+
         {/* 连接状态指示器 */}
-        <div className="flex items-center space-x-1">
-          <div className={`w-2 h-2 rounded-full ${connected ? 'bg-green-500' : 'bg-red-500'}`} />
-          <span className="text-xs text-muted-foreground">
-            {connected ? '已连接' : '未连接'}
+        <div className="flex items-center space-x-1 px-2 py-0.5 rounded-full bg-muted/60">
+          <div className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-green-500' : 'bg-destructive'}`} />
+          <span className="text-[11px] text-muted-foreground">
+            {connected ? '在线' : '重连中'}
           </span>
         </div>
       </div>
 
-      {/* 右侧：连接信息和设置 */}
+      {/* 右侧：主题与连接信息 */}
       <div className="flex items-center space-x-1">
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={toggleTheme}
-          className="p-2 rounded-lg hover:bg-accent transition-colors"
+          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          aria-label="切换主题"
         >
-          {theme === 'light' ? (
-            <Moon className="w-5 h-5" />
-          ) : (
-            <Sun className="w-5 h-5" />
-          )}
+          {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </motion.button>
-        
+
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={onToggleConnectionInfo}
-          className="p-2 rounded-lg hover:bg-accent transition-colors"
+          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          aria-label="查看连接与二维码"
         >
-          <Info className="w-5 h-5" />
+          <Info className="w-4 h-4" />
         </motion.button>
       </div>
     </div>

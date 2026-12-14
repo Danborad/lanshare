@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Download,
@@ -8,17 +8,17 @@ import {
   FileVideo,
   FileAudio,
   FileText,
+  FileCode,
   Archive,
   File as FileIcon,
   MessageSquare,
   Copy,
   Check,
   Clock,
-  Plus,
-  Sparkles,
-  CalendarPlus
+  CalendarPlus,
+  Send
 } from 'lucide-react'
-import { fileAPI } from '../utils/api'
+import { fileAPI, messageAPI } from '../utils/api'
 import { formatFileSize, formatTime } from '../utils'
 import { useSocket } from '../contexts/SocketContext'
 import toast from 'react-hot-toast'
@@ -46,7 +46,13 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
   })
   const [previewFile, setPreviewFile] = useState(null)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+  const [failedThumbIds, setFailedThumbIds] = useState({})
   const { currentChannel, socket } = useSocket()
+
+  // 当前频道可见的本地暂存文本
+  const channelPastedMessages = pastedMessages.filter(
+    msg => !msg.channel || msg.channel === currentChannel
+  )
 
   useEffect(() => {
     localStorage.setItem('senderName', senderName)
@@ -73,40 +79,19 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
     }
   }, [socket, onUploadSuccess])
 
-  const handlePaste = async (e) => {
-    try {
-      const clipboardData = e?.clipboardData
-      if (!clipboardData) return
-
-      const items = clipboardData.items
-      if (!items || items.length === 0) return
-
-      let hasFiles = false
-      for (let i = 0; i < items.length; i++) {
-        if (items[i] && items[i].kind === 'file') {
-          hasFiles = true
-          break
-        }
+  // ESC 关闭确认框
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setDeleteConfirm(null)
+        setExtendDialog(null)
       }
-      
-      if (hasFiles) {
-        e.preventDefault()
-        await handleFilesPaste(items)
-        return
-      }
-      
-      const text = clipboardData.getData('text/plain')
-      if (text && text.trim()) {
-        e.preventDefault()
-        handleTextPaste(text.trim())
-      }
-    } catch (error) {
-      console.error('粘贴操作失败:', error)
-      toast.error('粘贴操作失败：' + (error.message || '未知错误'))
     }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
-  const handleFilesPaste = async (items) => {
+  const handleFilesPaste = useCallback(async (items) => {
     if (isUploading) {
       toast.error('正在上传中，请稍后再试')
       return
@@ -128,57 +113,128 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
       }
 
       setIsUploading(true)
-      toast.success(`开始上传 ${filesToUpload.length} 个文件`)
+      const uploaderName = (localStorage.getItem('senderName') || '').trim() || senderName || '匿名用户'
+      toast.success(`开始上传 ${filesToUpload.length} 个粘贴文件`)
 
+      let ok = 0
       for (const file of filesToUpload) {
         try {
           const formData = new FormData()
           formData.append('file', file)
           formData.append('channel', currentChannel || 'default')
-          formData.append('uploader_name', senderName || '匿名用户')
-          
+          formData.append('uploader_name', uploaderName)
+
           await fileAPI.uploadFile(formData)
-          toast.success(`${file.name} 上传成功`)
+          ok++
         } catch (fileError) {
           console.error(`文件 ${file.name} 上传失败:`, fileError)
           toast.error(`${file.name} 上传失败`)
         }
       }
-      
-      if (onUploadSuccess) onUploadSuccess()
+
+      if (ok > 0) {
+        toast.success(`已上传 ${ok} 个剪贴板文件`)
+        if (onUploadSuccess) onUploadSuccess()
+      }
     } catch (error) {
       console.error('文件上传过程中发生错误:', error)
       toast.error('文件上传失败：' + (error.message || '未知错误'))
     } finally {
       setIsUploading(false)
     }
-  }
+  }, [isUploading, currentChannel, senderName, onUploadSuccess])
 
-  const handleTextPaste = (text) => {
+  const handleTextPaste = useCallback((text) => {
     try {
       if (!text || typeof text !== 'string' || !text.trim()) return
 
       const timestamp = Date.now()
       const random = Math.floor(Math.random() * 10000)
       const messageId = `paste-text-${timestamp}-${random}`
-      
+
       const newMessage = {
         id: messageId,
         content: text.trim(),
         sender_name: senderName || '匿名用户',
         send_time: timestamp,
+        channel: currentChannel || 'default',
         message_type: 'paste'
       }
-      
+
       setPastedMessages(prev => {
         const newMessages = Array.isArray(prev) ? [...prev] : []
-        return [...newMessages, newMessage]
+        return [newMessage, ...newMessages]
       })
-      
-      toast.success('文本已粘贴到传输列表')
+
+      toast.success('已暂存到快速剪贴板（可点击同步到局域网留言）')
     } catch (error) {
       console.error('文本粘贴失败:', error)
       toast.error('文本粘贴失败')
+    }
+  }, [senderName, currentChannel])
+
+  // 全局监听粘贴事件（无需先点击列表区，自动跳过输入框）
+  useEffect(() => {
+    const onGlobalPaste = async (e) => {
+      const target = e.target
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (deleteConfirm || extendDialog || isPreviewOpen) return
+
+      try {
+        const clipboardData = e?.clipboardData
+        if (!clipboardData) return
+
+        const items = clipboardData.items
+        if (!items || items.length === 0) return
+
+        let hasFiles = false
+        for (let i = 0; i < items.length; i++) {
+          if (items[i] && items[i].kind === 'file') {
+            hasFiles = true
+            break
+          }
+        }
+
+        if (hasFiles) {
+          e.preventDefault()
+          await handleFilesPaste(items)
+          return
+        }
+
+        const text = clipboardData.getData('text/plain')
+        if (text && text.trim()) {
+          e.preventDefault()
+          handleTextPaste(text.trim())
+        }
+      } catch (error) {
+        console.error('粘贴操作失败:', error)
+        toast.error('粘贴操作失败：' + (error.message || '未知错误'))
+      }
+    }
+
+    window.addEventListener('paste', onGlobalPaste)
+    return () => window.removeEventListener('paste', onGlobalPaste)
+  }, [handleFilesPaste, handleTextPaste, deleteConfirm, extendDialog, isPreviewOpen])
+
+  const syncPastedToMessages = async (message) => {
+    try {
+      const uploaderName = (localStorage.getItem('senderName') || '').trim() || senderName || '匿名用户'
+      await messageAPI.sendMessage({
+        content: message.content,
+        channel: currentChannel || 'default',
+        sender_name: uploaderName,
+        message_type: 'text'
+      })
+      toast.success('已同步广播到当前频道的即时留言')
+    } catch (error) {
+      toast.error('同步失败')
     }
   }
 
@@ -215,20 +271,43 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
     toast.success('消息已删除')
   }
 
-  // 获取文件图标及双色调徽标容器
-  const renderFileTypeBadge = (fileType) => {
+  // 获取文件缩略图（图片）或双色调徽标容器
+  const renderFileVisual = (file) => {
+    if (file.file_type === 'image' && !failedThumbIds[file.id]) {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setPreviewFile(file)
+            setIsPreviewOpen(true)
+          }}
+          className="w-9 h-9 md:w-10 md:h-10 rounded-xl overflow-hidden border border-border/70 bg-muted/40 flex-shrink-0 hover:ring-2 hover:ring-primary/40 transition-all"
+          title="点击预览图片"
+        >
+          <img
+            src={fileAPI.previewFile(file.id)}
+            alt={file.filename}
+            loading="lazy"
+            className="w-full h-full object-cover"
+            onError={() => setFailedThumbIds(prev => ({ ...prev, [file.id]: true }))}
+          />
+        </button>
+      )
+    }
+
     const configMap = {
       image: { icon: FileImage, class: 'badge-image' },
       video: { icon: FileVideo, class: 'badge-video' },
       audio: { icon: FileAudio, class: 'badge-audio' },
       pdf: { icon: FileText, class: 'badge-doc' },
+      text: { icon: FileCode, class: 'badge-doc' },
       document: { icon: FileText, class: 'badge-doc' },
       spreadsheet: { icon: FileText, class: 'badge-audio' },
       presentation: { icon: FileText, class: 'badge-archive' },
       archive: { icon: Archive, class: 'badge-archive' },
       file: { icon: FileIcon, class: 'badge-default' }
     }
-    const { icon: Icon, class: cls } = configMap[fileType] || configMap.file
+    const { icon: Icon, class: cls } = configMap[file.file_type] || configMap.file
     return (
       <div className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${cls}`}>
         <Icon className="w-4 h-4 md:w-5 md:h-5" />
@@ -287,12 +366,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
   }
 
   return (
-    <div 
-      className="flex-1 overflow-hidden"
-      onPaste={handlePaste}
-      tabIndex={0}
-      style={{ outline: 'none' }}
-    >
+    <div className="flex-1 overflow-hidden">
       <div className="h-full overflow-y-auto custom-scrollbar p-3 md:p-6">
         <div className="max-w-4xl mx-auto space-y-4">
           {/* 小标头与状态提示 */}
@@ -302,18 +376,18 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                 已共享文件
               </span>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                {files.length + pastedMessages.length} 项
+                {files.length + channelPastedMessages.length} 项
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground hidden sm:block">
-              支持直接按 <kbd className="px-1.5 py-0.5 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd> 粘贴文本或截图
+              页面任意位置按 <kbd className="px-1.5 py-0.5 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd> 即可粘贴文本或截图
             </div>
           </div>
 
           <div className="space-y-2.5">
             <AnimatePresence>
               {/* 粘贴的临时文本记录 */}
-              {pastedMessages.map((message) => (
+              {channelPastedMessages.map((message) => (
                 <motion.div
                   key={`paste-${message.id}`}
                   initial={{ opacity: 0, y: 8 }}
@@ -322,6 +396,14 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                   className="bg-card border border-primary/25 rounded-xl p-3.5 shadow-sm group relative"
                 >
                   <div className="absolute top-2.5 right-2.5 flex items-center space-x-1.5">
+                    <button
+                      onClick={() => syncPastedToMessages(message)}
+                      className="px-2 py-1 rounded-md bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-medium transition-colors flex items-center space-x-1"
+                      title="同步广播到当前频道的即时留言，供局域网其他设备查看"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span className="hidden sm:inline">同步到留言</span>
+                    </button>
                     <button
                       onClick={() => copyMessage(message.content, message.id)}
                       className="p-1 rounded-md bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
@@ -346,9 +428,10 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                     <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
                       <MessageSquare className="w-4 h-4" />
                     </div>
-                    <div className="flex-1 min-w-0 pr-12">
+                    <div className="flex-1 min-w-0 pr-24 sm:pr-36">
                       <div className="flex items-center space-x-2 mb-1">
                         <span className="text-xs font-semibold text-foreground">快速剪贴板</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">本机暂存</span>
                         <span className="text-[10px] text-muted-foreground font-mono">{formatTime(message.send_time)}</span>
                       </div>
                       <pre className="text-xs text-foreground/90 font-mono bg-muted/40 p-2.5 rounded-lg overflow-x-auto whitespace-pre-wrap break-words border border-border/40">
@@ -370,9 +453,9 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                   className="bg-card hover:bg-card/90 border border-border/80 hover:border-primary/40 rounded-xl p-3 md:p-4 shadow-sm hover:shadow transition-all duration-150 group"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    {/* 左侧：图标与信息 */}
+                    {/* 左侧：缩略图/图标与信息 */}
                     <div className="flex items-center space-x-3 min-w-0 flex-1">
-                      {renderFileTypeBadge(file.file_type)}
+                      {renderFileVisual(file)}
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center space-x-2">
@@ -381,7 +464,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                           </h3>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground mt-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground mt-1">
                           <span className="font-mono text-foreground/80 font-medium">{formatFileSize(file.file_size)}</span>
                           <span>•</span>
                           <span>{formatTime(file.upload_time)}</span>
@@ -389,7 +472,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
                           <span className="truncate max-w-[120px]">{file.uploader_name}</span>
                           
                           {/* 优雅过期胶囊 */}
-                          <div className={`inline-flex items-center space-x-1 px-2 py-0.2 rounded-full text-[10px] font-mono border ${
+                          <div className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
                             file.is_expired
                               ? 'bg-destructive/10 text-destructive border-destructive/20'
                               : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
@@ -403,7 +486,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
 
                     {/* 右侧：紧凑操作按钮组 */}
                     <div className="flex items-center space-x-1.5 flex-shrink-0">
-                      {['image', 'video', 'audio'].includes(file.file_type) && (
+                      {['image', 'video', 'audio', 'pdf', 'text'].includes(file.file_type) && (
                         <button
                           onClick={() => {
                             setPreviewFile(file)
@@ -448,7 +531,7 @@ const FileList = ({ files, loading, onDelete, onUploadSuccess }) => {
             </AnimatePresence>
 
             {/* 空状态 */}
-            {files.length === 0 && pastedMessages.length === 0 && (
+            {files.length === 0 && channelPastedMessages.length === 0 && (
               <div className="py-12 text-center border-2 border-dashed border-border/60 rounded-2xl p-8 bg-card/30">
                 <div className="w-12 h-12 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto mb-3">
                   <FileIcon className="w-6 h-6" />

@@ -19,7 +19,7 @@ const MainContent = ({ onStatsUpdate }) => {
     selectedFiles: [],
     uploading: false
   })
-  const { socket, currentChannel, connected } = useSocket()
+  const { socket, currentChannel, connected, onlineUsers } = useSocket()
 
   // 加载文件列表
   const loadFiles = async () => {
@@ -50,37 +50,45 @@ const MainContent = ({ onStatsUpdate }) => {
   useEffect(() => {
     if (!socket) return
 
-    // 监听文件上传事件
-    socket.on('file_uploaded', (data) => {
-      setFiles(prev => [data, ...prev])
-      toast.success(`新文件: ${data.filename}`)
-    })
+    // 监听文件上传事件（按 id 去重，避免与手动刷新重复）
+    const handleFileUploaded = (data) => {
+      setFiles(prev => (prev.some(f => f.id === data.id) ? prev : [data, ...prev]))
+    }
 
     // 监听文件删除事件
-    socket.on('file_deleted', (data) => {
+    const handleFileDeleted = (data) => {
       setFiles(prev => prev.filter(file => file.id !== data.file_id))
-      toast.success('文件已删除')
-    })
+    }
 
-    // 监听新消息事件
-    socket.on('new_message', (data) => {
-      setMessages(prev => [...prev, data])
-    })
+    // 监听新消息事件（按 id 去重）
+    const handleNewMessage = (data) => {
+      setMessages(prev => (prev.some(m => m.id === data.id) ? prev : [...prev, data]))
+    }
+
+    // 监听消息删除事件
+    const handleMessageDeleted = (data) => {
+      setMessages(prev => prev.filter(msg => msg.id !== data.message_id))
+    }
+
+    socket.on('file_uploaded', handleFileUploaded)
+    socket.on('file_deleted', handleFileDeleted)
+    socket.on('new_message', handleNewMessage)
+    socket.on('message_deleted', handleMessageDeleted)
 
     return () => {
-      socket.off('file_uploaded')
-      socket.off('file_deleted')
-      socket.off('new_message')
+      socket.off('file_uploaded', handleFileUploaded)
+      socket.off('file_deleted', handleFileDeleted)
+      socket.off('new_message', handleNewMessage)
+      socket.off('message_deleted', handleMessageDeleted)
     }
   }, [socket])
 
   // 统计数据更新
   useEffect(() => {
     if (onStatsUpdate) {
-      const onlineUsers = connected ? 1 : 0
-      onStatsUpdate({ onlineUsers, totalFiles: files.length })
+      onStatsUpdate({ onlineUsers: connected ? Math.max(1, onlineUsers) : 0, totalFiles: files.length })
     }
-  }, [files.length, connected, onStatsUpdate])
+  }, [files.length, connected, onlineUsers, onStatsUpdate])
 
   // 当频道切换时重新加载数据
   useEffect(() => {
@@ -118,7 +126,7 @@ const MainContent = ({ onStatsUpdate }) => {
             <FolderUp className="w-3.5 h-3.5 flex-shrink-0" />
             <span className="whitespace-nowrap">文件传输</span>
             {files.length > 0 && (
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
                 activeTab === 'files' ? 'bg-primary/10 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
               }`}>
                 {files.length}
@@ -137,7 +145,7 @@ const MainContent = ({ onStatsUpdate }) => {
             <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" />
             <span className="whitespace-nowrap">即时留言</span>
             {messages.length > 0 && (
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold flex-shrink-0 whitespace-nowrap ${
                 activeTab === 'messages' ? 'bg-primary/10 text-primary' : 'bg-muted-foreground/15 text-muted-foreground'
               }`}>
                 {messages.length}

@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
-import { 
-  Copy, 
-  QrCode, 
-  Wifi, 
-  Check, 
+import React, { useState, useEffect, useRef } from 'react'
+import {
+  Copy,
+  QrCode,
+  Wifi,
+  Check,
   Smartphone,
   Monitor,
   RefreshCw,
@@ -12,7 +11,6 @@ import {
   Network,
   X,
   Radio,
-  ExternalLink,
   Globe
 } from 'lucide-react'
 import { systemAPI } from '../utils/api'
@@ -30,6 +28,28 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
   const [showIPDropdown, setShowIPDropdown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [qrModalOpen, setQrModalOpen] = useState(false)
+  const dropdownRef = useRef(null)
+
+  // 点击外部收起 IP 下拉框 + ESC 关闭弹窗
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setShowIPDropdown(false)
+      }
+    }
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowIPDropdown(false)
+        setQrModalOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
 
   const loadSystemInfo = async () => {
     try {
@@ -81,13 +101,22 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
   const generateQRCodeForIP = async (ip, port = 7070) => {
     try {
       let formattedUrl = ''
+      const browserHost = (window.location?.hostname || '').replace(/^\[|\]$/g, '')
+      const isCurrentBrowserHost = ip === browserHost
+
       if (ip.startsWith('http://') || ip.startsWith('https://')) {
         formattedUrl = ip
-      } else if (ip.includes(':') && !ip.startsWith('[')) {
-        // RFC 3986 规范：IPv6 主机名在 URL 中必须用中括号包裹
-        formattedUrl = `${window.location.protocol}//[${ip}]:${port}`
+      } else if (isCurrentBrowserHost) {
+        // 复用当前浏览器协议与端口，避免反代域名(80/443)被误拼接 :7070
+        formattedUrl = window.location.origin
       } else {
-        formattedUrl = `${window.location.protocol}//${ip}:${port}`
+        const effectivePort = window.location.port || port
+        const portSuffix = effectivePort ? `:${effectivePort}` : ''
+        if (ip.includes(':') && !ip.startsWith('[')) {
+          formattedUrl = `${window.location.protocol}//[${ip}]${portSuffix}`
+        } else {
+          formattedUrl = `${window.location.protocol}//${ip}${portSuffix}`
+        }
       }
 
       const result = await systemAPI.generateQRCode(ip, port, formattedUrl)
@@ -206,7 +235,7 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
             <span className="font-mono text-emerald-500">● 活跃</span>
           </div>
 
-          <div className="relative">
+          <div className="relative" ref={dropdownRef}>
             <button
               onClick={() => setShowIPDropdown(!showIPDropdown)}
               className="w-full bg-muted/40 hover:bg-muted/70 border border-border/80 rounded-xl p-2.5 flex items-center justify-between transition-colors shadow-xs"
@@ -247,8 +276,10 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
         {/* 局域网快捷复制卡片 */}
         <div className="p-3 bg-muted/30 border border-border/70 rounded-xl space-y-2">
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>局域网访问链接</span>
-            <span className="font-mono text-[10px]">HTTP</span>
+            <span>访问链接</span>
+            <span className="font-mono text-[10px]">
+              {currentURL.startsWith('https://') ? 'HTTPS' : 'HTTP'}
+            </span>
           </div>
           <div className="flex items-center justify-between p-2 bg-background border border-border/60 rounded-lg">
             <code className="text-xs font-mono text-foreground select-all truncate mr-2">
@@ -318,7 +349,10 @@ const ConnectionInfo = ({ isMobile = false, onClose, onlineUsers = 0, totalFiles
 
       {/* 底部统计 */}
       <div className="p-3 border-t border-border/70 bg-card/30 flex items-center justify-between text-xs font-mono text-muted-foreground">
-        <span>节点状态: 正常</span>
+        <span className="flex items-center gap-1.5">
+          <span className={`w-1.5 h-1.5 rounded-full ${onlineUsers > 0 ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
+          <span>在线 {onlineUsers} 台</span>
+        </span>
         <span className="text-primary font-medium">{totalFiles} 个文件归档</span>
       </div>
 

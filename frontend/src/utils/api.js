@@ -17,11 +17,17 @@ export const setAuthToken = (token) => {
   } else {
     sessionStorage.removeItem('lanshare_auth')
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('lanshare-auth-changed'))
+  }
 }
 
 // 清除认证token
 export const clearAuthToken = () => {
   sessionStorage.removeItem('lanshare_auth')
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('lanshare-auth-changed'))
+  }
 }
 
 // 为浏览器直链（<a href> / window.open）补齐认证信息
@@ -75,17 +81,22 @@ export const systemAPI = {
 
 // 文件API
 export const fileAPI = {
-  getFiles: (channel = 'default') => api.get(`/files?channel=${channel}`),
-  uploadFile: (formData) => api.post('/files/upload', formData, {
+  getFiles: (channel = 'default') => api.get(`/files?channel=${encodeURIComponent(channel)}`),
+  uploadFile: (formData, onProgress, signal) => api.post('/files/upload', formData, {
+    timeout: 0, // 大文件上传不设超时，防止被 axios 60s 掐断
+    signal,
     headers: {
       'Content-Type': 'multipart/form-data',
     },
     onUploadProgress: (progressEvent) => {
-      const percentCompleted = Math.round(
-        (progressEvent.loaded * 100) / progressEvent.total
-      )
-      // 这里可以触发进度回调
-      console.log(`上传进度: ${percentCompleted}%`)
+      if (onProgress && progressEvent.total) {
+        const percent = Math.min(100, Math.round((progressEvent.loaded * 100) / progressEvent.total))
+        onProgress({
+          loaded: progressEvent.loaded,
+          total: progressEvent.total,
+          percent,
+        })
+      }
     },
   }),
   downloadFile: (fileId) => withAuthToken(`/api/files/${fileId}/download`),
@@ -96,14 +107,26 @@ export const fileAPI = {
 
 // 消息API
 export const messageAPI = {
-  getMessages: (channel = 'default') => api.get(`/messages?channel=${channel}`),
+  getMessages: (channel = 'default') => api.get(`/messages?channel=${encodeURIComponent(channel)}`),
   sendMessage: (data) => api.post('/messages', data),
   deleteMessage: (messageId) => api.delete(`/messages/${messageId}`),
-  sendFileMessage: (formData) => {
+  sendFileMessage: (formData, onProgress, signal) => {
     return api.post('/messages/file', formData, {
+      timeout: 0,
+      signal,
       headers: {
         'Content-Type': 'multipart/form-data',
-      }
+      },
+      onUploadProgress: (progressEvent) => {
+        if (onProgress && progressEvent.total) {
+          const percent = Math.min(100, Math.round((progressEvent.loaded * 100) / progressEvent.total))
+          onProgress({
+            loaded: progressEvent.loaded,
+            total: progressEvent.total,
+            percent,
+          })
+        }
+      },
     })
   }
 }

@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Download, Maximize2, Minimize2, Volume2, VolumeX, Play, Pause, RotateCcw } from 'lucide-react';
+import { X, Download, Maximize2, Minimize2, Volume2, VolumeX, Play, Pause, RotateCcw, Copy, Check, ExternalLink, WrapText } from 'lucide-react';
 import { withAuthToken } from '../utils/api';
+import { copyToClipboard } from '../utils';
+import toast from 'react-hot-toast';
 
 const NewFilePreview = ({ file, isOpen, onClose }) => {
   const [isLoading, setIsLoading] = useState(true);
@@ -12,6 +14,11 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [textContent, setTextContent] = useState('');
+  const [textTruncated, setTextTruncated] = useState(false);
+  const [textWrap, setTextWrap] = useState(true);
+  const [copiedText, setCopiedText] = useState(false);
   
   const videoRef = useRef(null);
   const audioRef = useRef(null);
@@ -51,6 +58,10 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setElapsedSeconds(0);
+    setTextContent('');
+    setTextTruncated(false);
+    setCopiedText(false);
     loadStartTime.current = Date.now();
     
     // 清除超时
@@ -59,6 +70,15 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
       timeoutRef.current = null;
     }
   };
+
+  // 加载计时器（实时更新加载耗时秒数）
+  useEffect(() => {
+    if (!isOpen || !isLoading || error) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds(Math.round((Date.now() - loadStartTime.current) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [isOpen, isLoading, error]);
 
   // 设置超时
   const setupTimeout = () => {
@@ -79,11 +99,33 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
   // 文件变化时重置状态
   useEffect(() => {
     if (file && isOpen) {
-      // 兼容不同的文件大小字段名
       const fileSize = file?.size || file?.file_size || 0;
       console.log(`[NewFilePreview] 开始预览文件: ${file.filename}, 类型: ${file.file_type}, 大小: ${fileSize}字节`);
       resetState();
-      
+
+      // 文本/代码文件使用 fetch 加载纯文本内容
+      if (file.file_type === 'text' && previewUrl) {
+        const controller = new AbortController();
+        fetch(previewUrl, { signal: controller.signal })
+          .then(async (res) => {
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            const truncated = res.headers.get('X-Preview-Truncated') === 'true';
+            const text = await res.text();
+            setTextContent(text);
+            setTextTruncated(truncated);
+            setIsLoading(false);
+            setError(null);
+          })
+          .catch((err) => {
+            if (err.name === 'AbortError') return;
+            setIsLoading(false);
+            setError(`文本加载失败 (${err.message})`);
+          });
+        return () => controller.abort();
+      }
+
       // 延迟设置超时，避免组件重新渲染时立即触发
       const timeoutId = setTimeout(() => {
         setupTimeout();
@@ -91,7 +133,7 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
 
       return () => clearTimeout(timeoutId);
     }
-  }, [file?.id, isOpen, retryCount]);
+  }, [file?.id, file?.file_type, isOpen, retryCount, previewUrl]);
 
   // 组件卸载时清理
   useEffect(() => {
@@ -189,7 +231,7 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
           break;
         case 'f':
         case 'F':
-          if (file?.file_type === 'image') {
+          if (['image', 'pdf', 'text'].includes(file?.file_type)) {
             setIsFullScreen(prev => !prev);
           }
           break;
@@ -207,19 +249,21 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
     }
   };
 
-  // 切换播放/暂停
+  // 切换播放/暂停（直接基于 DOM paused 状态，避免快捷键闭包过期）
   const togglePlayPause = () => {
     const mediaRef = file?.file_type === 'video' ? videoRef : audioRef;
     if (!mediaRef.current) return;
 
-    if (isPlaying) {
+    if (!mediaRef.current.paused) {
       mediaRef.current.pause();
+      setIsPlaying(false);
     } else {
-      mediaRef.current.play().catch(err => {
+      mediaRef.current.play().then(() => {
+        setIsPlaying(true);
+      }).catch(err => {
         console.error('[NewFilePreview] 播放失败:', err);
       });
     }
-    setIsPlaying(!isPlaying);
   };
 
   // 格式化时间
@@ -245,14 +289,14 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
     return file?.size || file?.file_size || 0;
   };
 
-  // 处理进度条点击
+  // 处理进度条点击（使用 currentTarget 防止点到内部已播放条时坐标错位）
   const handleProgressClick = (e) => {
     const mediaRef = file?.file_type === 'video' ? videoRef : audioRef;
     if (!mediaRef.current || !duration) return;
 
-    const rect = e.target.getBoundingClientRect();
+    const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const percentage = x / rect.width;
+    const percentage = Math.max(0, Math.min(1, x / rect.width));
     const newTime = percentage * duration;
     
     mediaRef.current.currentTime = newTime;
@@ -466,52 +510,112 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
     </div>
   );
 
-  // 渲染加载状态 - 简洁版
-  const renderLoading = () => {
-    const elapsed = (Date.now() - loadStartTime.current) / 1000;
-    
-    return (
-      <div className="flex items-center justify-center h-full min-h-[300px]">
-        <div className="text-center">
-          <div className="w-12 h-12 border-3 border-blue-200 border-t-blue-500 rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-sm text-gray-600">正在加载... {Math.round(elapsed)}s</p>
-        </div>
+  // 渲染加载状态 - 适配深浅色主题
+  const renderLoading = () => (
+    <div className="flex items-center justify-center h-full min-h-[300px]">
+      <div className="text-center">
+        <div className="w-10 h-10 border-2 border-primary/20 border-t-primary rounded-full animate-spin mx-auto mb-3" />
+        <p className="text-xs text-muted-foreground font-mono">正在加载... {elapsedSeconds}s</p>
       </div>
-    );
-  };
+    </div>
+  );
 
-  // 渲染错误状态 - 简洁版
+  // 渲染错误状态 - 适配深浅色主题
   const renderError = () => (
     <div className="flex items-center justify-center h-full min-h-[300px]">
       <div className="text-center">
-        <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-3">
-          <svg className="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center mx-auto mb-3">
+          <svg className="w-6 h-6 text-destructive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </div>
-        
-        <p className="text-sm text-gray-600 mb-3">加载失败</p>
-        
+
+        <p className="text-sm text-foreground font-medium mb-1">预览加载失败</p>
+        <p className="text-xs text-muted-foreground mb-4">{error}</p>
+
         <div className="flex space-x-2 justify-center">
           <button
             onClick={handleRetry}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-blue-500 text-white text-sm rounded hover:bg-blue-600 transition-colors"
+            className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-primary text-primary-foreground text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors"
           >
             <RotateCcw size={14} />
             <span>重试</span>
           </button>
-          
+
           <button
             onClick={handleDownload}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-green-500 text-white text-sm rounded hover:bg-green-600 transition-colors"
+            className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-muted text-foreground border border-border text-xs font-medium rounded-lg hover:bg-muted/80 transition-colors"
           >
             <Download size={14} />
-            <span>下载</span>
+            <span>直接下载</span>
           </button>
         </div>
       </div>
     </div>
   );
+
+  // 渲染 PDF 预览
+  const renderPdfPreview = () => (
+    <div className="w-full h-full flex flex-col bg-muted/30">
+      <iframe
+        key={`${file?.id}-${retryCount}`}
+        src={previewUrl}
+        title={file?.filename}
+        className="w-full flex-1 border-0 bg-white"
+        onLoad={() => handleLoadSuccess('PDF')}
+        onError={() => handleLoadError('PDF')}
+      />
+    </div>
+  );
+
+  // 渲染文本/代码预览
+  const renderTextPreview = () => {
+    const lines = textContent.split('\n');
+    return (
+      <div className="w-full h-full flex flex-col bg-card">
+        {textTruncated && (
+          <div className="px-4 py-2 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 border-b border-amber-500/20 flex items-center justify-between flex-shrink-0">
+            <span>文件较大，仅展示前 2 MB 内容预览，完整内容请下载查看。</span>
+            <button
+              onClick={handleDownload}
+              className="underline font-medium hover:opacity-80 ml-2 flex-shrink-0"
+            >
+              下载完整文件
+            </button>
+          </div>
+        )}
+        <div className="flex-1 overflow-auto custom-scrollbar p-3 sm:p-4">
+          <div className="flex font-mono text-xs leading-6 text-foreground">
+            <div className="select-none pr-3 mr-3 text-right text-muted-foreground/50 border-r border-border/60 flex-shrink-0">
+              {lines.map((_, idx) => (
+                <div key={idx}>{idx + 1}</div>
+              ))}
+            </div>
+            <pre
+              className={`flex-1 min-w-0 m-0 ${
+                textWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+              }`}
+            >
+              {textContent}
+            </pre>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // 复制全部文本
+  const handleCopyText = async () => {
+    if (!textContent) return;
+    try {
+      await copyToClipboard(textContent);
+      setCopiedText(true);
+      toast.success('已复制文本内容');
+      setTimeout(() => setCopiedText(false), 2000);
+    } catch {
+      toast.error('复制失败');
+    }
+  };
 
   // 根据文件类型渲染内容
   const renderContent = () => {
@@ -524,22 +628,26 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
         return renderVideoPreview();
       case 'audio':
         return renderAudioPreview();
+      case 'pdf':
+        return renderPdfPreview();
+      case 'text':
+        return renderTextPreview();
       default:
         return (
           <div className="flex items-center justify-center h-full min-h-[400px]">
             <div className="text-center">
-              <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center mx-auto mb-4">
+                <svg className="w-8 h-8 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
               </div>
-              <h3 className="text-lg font-semibold text-gray-600 mb-2">不支持预览</h3>
-              <p className="text-gray-500 mb-4">此文件类型暂不支持预览</p>
+              <h3 className="text-base font-semibold text-foreground mb-1.5">暂不支持在线预览</h3>
+              <p className="text-xs text-muted-foreground mb-4">可下载到本地查看此文件</p>
               <button
                 onClick={handleDownload}
-                className="flex items-center space-x-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors mx-auto"
+                className="flex items-center space-x-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-medium rounded-lg hover:bg-primary/90 transition-colors mx-auto shadow-sm"
               >
-                <Download size={16} />
+                <Download size={15} />
                 <span>下载文件</span>
               </button>
             </div>
@@ -556,62 +664,99 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className={`fixed inset-0 bg-black/80 z-50 flex items-center justify-center ${
-          isFullScreen ? 'p-0' : 'p-4'
+        className={`fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center ${
+          isFullScreen ? 'p-0' : 'p-3 sm:p-4'
         }`}
         onClick={handleBackdropClick}
       >
         <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
+          initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.9, opacity: 0 }}
+          exit={{ scale: 0.95, opacity: 0 }}
           className={`relative ${
-            isFullScreen 
-              ? 'w-full h-full' 
-              : 'max-w-6xl max-h-[90vh] w-full bg-white rounded-xl shadow-2xl overflow-hidden'
+            isFullScreen
+              ? 'w-full h-full bg-black'
+              : 'max-w-5xl max-h-[90vh] w-full bg-card border border-border rounded-2xl shadow-2xl overflow-hidden'
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* 顶部工具栏 - 简洁版 */}
+          {/* 顶部工具栏 - 统一深浅色主题 */}
           {!isFullScreen && (
-            <div className="flex items-center justify-between px-3 py-2 border-b bg-white/95 backdrop-blur-sm">
-              <div className="flex items-center space-x-2 min-w-0 flex-1">
-                <div className="text-lg">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-card/95 backdrop-blur-sm">
+              <div className="flex items-center space-x-2.5 min-w-0 flex-1">
+                <div className="text-base">
                   {file?.file_type === 'image' && '🖼️'}
                   {file?.file_type === 'video' && '🎬'}
                   {file?.file_type === 'audio' && '🎵'}
-                  {!['image', 'video', 'audio'].includes(file?.file_type) && '📄'}
+                  {file?.file_type === 'pdf' && '📕'}
+                  {file?.file_type === 'text' && '📝'}
+                  {!['image', 'video', 'audio', 'pdf', 'text'].includes(file?.file_type) && '📄'}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-medium text-gray-800 truncate">{file?.filename}</h3>
-                  <p className="text-xs text-gray-500">
+                  <h3 className="text-xs sm:text-sm font-semibold text-foreground truncate">{file?.filename}</h3>
+                  <p className="text-[11px] text-muted-foreground font-mono">
                     {formatFileSize(getFileSize())}
                   </p>
                 </div>
               </div>
-              
-              <div className="flex items-center space-x-1">
-                {file?.file_type === 'image' && (
+
+              <div className="flex items-center space-x-1 ml-2">
+                {file?.file_type === 'text' && !isLoading && !error && (
+                  <>
+                    <button
+                      onClick={() => setTextWrap(prev => !prev)}
+                      className={`p-1.5 rounded-lg transition-colors ${
+                        textWrap
+                          ? 'bg-primary/10 text-primary'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                      }`}
+                      title={textWrap ? '关闭自动换行' : '开启自动换行'}
+                    >
+                      <WrapText size={16} />
+                    </button>
+                    <button
+                      onClick={handleCopyText}
+                      className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+                      title="复制全文"
+                    >
+                      {copiedText ? <Check size={16} className="text-emerald-500" /> : <Copy size={16} />}
+                    </button>
+                  </>
+                )}
+
+                {file?.file_type === 'pdf' && previewUrl && (
+                  <a
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
+                    title="新标签页打开 PDF"
+                  >
+                    <ExternalLink size={16} />
+                  </a>
+                )}
+
+                {['image', 'pdf', 'text'].includes(file?.file_type) && (
                   <button
                     onClick={() => setIsFullScreen(true)}
-                    className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition-colors"
+                    className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                     title="全屏查看 (F)"
                   >
                     <Maximize2 size={16} />
                   </button>
                 )}
-                
+
                 <button
                   onClick={handleDownload}
-                  className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition-colors"
+                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                   title="下载文件"
                 >
                   <Download size={16} />
                 </button>
-                
+
                 <button
                   onClick={handleClose}
-                  className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded transition-colors"
+                  className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                   title="关闭 (ESC)"
                 >
                   <X size={16} />
@@ -620,21 +765,21 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
             </div>
           )}
 
-          {/* 全屏模式顶部工具栏 - 简洁版 */}
+          {/* 全屏模式顶部工具栏 */}
           {isFullScreen && (
-            <div className="absolute top-3 right-3 z-10 flex space-x-1">
+            <div className="absolute top-3 right-3 z-10 flex space-x-1.5">
               <button
                 onClick={() => setIsFullScreen(false)}
-                className="p-2 bg-black/40 text-white hover:bg-black/60 rounded transition-colors"
+                className="p-2 bg-black/50 text-white hover:bg-black/70 rounded-lg transition-colors"
                 title="退出全屏"
               >
                 <Minimize2 size={16} />
               </button>
-              
+
               <button
                 onClick={handleClose}
-                className="p-2 bg-black/40 text-white hover:bg-black/60 rounded transition-colors"
-                title="关闭"
+                className="p-2 bg-black/50 text-white hover:bg-black/70 rounded-lg transition-colors"
+                title="关闭 (ESC)"
               >
                 <X size={16} />
               </button>
@@ -642,20 +787,20 @@ const NewFilePreview = ({ file, isOpen, onClose }) => {
           )}
 
           {/* 内容区域 */}
-          <div className={`${isFullScreen ? 'h-full' : 'h-[calc(90vh-50px)]'} overflow-hidden relative`}>
+          <div className={`${isFullScreen ? 'h-full' : 'h-[calc(90vh-56px)]'} bg-muted/20 overflow-hidden relative`}>
             {/* 始终挂载媒体元素以便触发 onLoad/onError */}
             {renderContent()}
 
             {/* 覆盖层：加载中 */}
             {isLoading && !error && (
-              <div className="absolute inset-0 bg-white/70 dark:bg-black/50 flex items-center justify-center">
+              <div className="absolute inset-0 bg-card/80 backdrop-blur-xs flex items-center justify-center">
                 {renderLoading()}
               </div>
             )}
 
             {/* 覆盖层：错误 */}
             {error && (
-              <div className="absolute inset-0 bg-white dark:bg-black flex items-center justify-center">
+              <div className="absolute inset-0 bg-card flex items-center justify-center">
                 {renderError()}
               </div>
             )}

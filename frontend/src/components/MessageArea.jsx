@@ -17,6 +17,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [selectedFiles, setSelectedFiles] = useState([])
   const [uploading, setUploading] = useState(false)
+  const [uploadPercent, setUploadPercent] = useState(0)
   const [previewFile, setPreviewFile] = useState(null)
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -40,18 +41,36 @@ const MessageArea = ({ messages, onSendMessage }) => {
   }, [senderName])
 
   useEffect(() => {
-    if (!socket) return
-
-    const handleMessageDeleted = () => {
-      onSendMessage && onSendMessage()
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setDeleteConfirm(null)
+      }
     }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
-    socket.on('message_deleted', handleMessageDeleted)
-
-    return () => {
-      socket.off('message_deleted', handleMessageDeleted)
-    }
-  }, [socket, onSendMessage])
+  // 自动识别文本中的 URL 链接并转为可点击链接
+  const renderTextWithLinks = (text) => {
+    if (!text) return null
+    const urlRegex = /(https?:\/\/[^\s]+)/g
+    const parts = text.split(urlRegex)
+    return parts.map((part, idx) =>
+      /^https?:\/\//.test(part) ? (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary underline underline-offset-2 hover:opacity-80 break-all"
+        >
+          {part}
+        </a>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    )
+  }
 
   const copyMessage = async (messageContent, messageId) => {
     try {
@@ -118,8 +137,8 @@ const MessageArea = ({ messages, onSendMessage }) => {
     }
   }
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       if (selectedFiles.length > 0) {
         handleSendFiles()
@@ -130,17 +149,20 @@ const MessageArea = ({ messages, onSendMessage }) => {
   }
 
   const handleFileSelect = (e) => {
-    const files = Array.from(e.target.files)
+    const files = Array.from(e.target.files || [])
     if (files.length > 0) {
       setSelectedFiles(prev => [...prev, ...files])
     }
+    // 重置 input，允许移除后重新选择同一个文件
+    e.target.value = ''
   }
 
   const handleImageSelect = (e) => {
-    const files = Array.from(e.target.files)
+    const files = Array.from(e.target.files || [])
     if (files.length > 0) {
       setSelectedFiles(prev => [...prev, ...files])
     }
+    e.target.value = ''
   }
 
   const removeSelectedFile = (index) => {
@@ -154,9 +176,11 @@ const MessageArea = ({ messages, onSendMessage }) => {
     const fileCount = filesToSend.length
 
     setUploading(true)
+    setUploadPercent(0)
     try {
       let successCount = 0
-      for (const file of filesToSend) {
+      for (let i = 0; i < filesToSend.length; i++) {
+        const file = filesToSend[i]
         try {
           const formData = new FormData()
           formData.append('file', file)
@@ -164,14 +188,16 @@ const MessageArea = ({ messages, onSendMessage }) => {
           formData.append('sender_name', senderName)
           formData.append('message_content', newMessage.trim() || `发送了文件: ${file.name}`)
 
-          await messageAPI.sendFileMessage(formData)
+          await messageAPI.sendFileMessage(formData, ({ percent }) => {
+            const overall = Math.round(((i + percent / 100) / filesToSend.length) * 100)
+            setUploadPercent(overall)
+          })
           successCount++
         } catch (fileError) {
           toast.error(`${file.name} 发送失败`)
         }
       }
 
-      await new Promise(resolve => setTimeout(resolve, 100))
       setSelectedFiles([])
       setNewMessage('')
       onSendMessage && onSendMessage()
@@ -183,6 +209,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
       toast.error('发送文件失败')
     } finally {
       setUploading(false)
+      setUploadPercent(0)
     }
   }
 
@@ -233,6 +260,9 @@ const MessageArea = ({ messages, onSendMessage }) => {
     const isImage = fileType.includes('image')
     const isVideo = fileType.includes('video')
     const isAudio = fileType.includes('audio')
+    const isPdf = fileType === 'pdf' || fileName.toLowerCase().endsWith('.pdf')
+    const isText = fileType === 'text'
+    const previewType = isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : isPdf ? 'pdf' : isText ? 'text' : null
 
     return (
       <div className="mt-2 p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2">
@@ -247,12 +277,12 @@ const MessageArea = ({ messages, onSendMessage }) => {
           </div>
 
           <div className="flex items-center space-x-1">
-            {(isImage || isVideo || isAudio) && (
+            {previewType && (
               <button
                 onClick={() => setPreviewFile({
                   id: message.id,
                   filename: fileName,
-                  file_type: isImage ? 'image' : isVideo ? 'video' : 'audio',
+                  file_type: previewType,
                   file_size: fileSize,
                   original_filename: fileName,
                   is_chat_file: true
@@ -305,15 +335,21 @@ const MessageArea = ({ messages, onSendMessage }) => {
       >
         <div className="max-w-3xl mx-auto space-y-3">
           <AnimatePresence>
-            {messages.map((message) => (
+            {messages.map((message) => {
+              const isOwn = senderName && senderName !== '匿名用户' && message.sender_name === senderName
+              return (
               <motion.div
                 key={message.id}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="group relative bg-card hover:bg-card/90 border border-border/70 rounded-xl p-3 md:p-4 shadow-sm transition-all"
+                className={`group relative rounded-xl p-3 md:p-4 shadow-sm transition-all border ${
+                  isOwn
+                    ? 'bg-primary/[0.04] hover:bg-primary/[0.06] border-primary/25'
+                    : 'bg-card hover:bg-card/90 border-border/70'
+                }`}
               >
-                {/* 悬浮轻量操作区 */}
-                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                {/* 操作区：移动端常显、桌面端悬浮显示 */}
+                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                   {message.message_type !== 'file' && (
                     <button
                       onClick={() => copyMessage(message.content, message.id)}
@@ -334,15 +370,22 @@ const MessageArea = ({ messages, onSendMessage }) => {
                 </div>
 
                 <div className="flex items-start space-x-3">
-                  <div className="w-8 h-8 rounded-full bg-primary/15 text-primary font-bold text-xs flex items-center justify-center flex-shrink-0 border border-primary/20">
+                  <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center flex-shrink-0 border ${
+                    isOwn
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'bg-primary/15 text-primary border-primary/20'
+                  }`}>
                     {message.sender_name?.charAt(0) || '匿'}
                   </div>
 
-                  <div className="flex-1 min-w-0 pr-12">
+                  <div className="flex-1 min-w-0 pr-14">
                     <div className="flex items-center space-x-2 mb-1">
                       <span className="font-semibold text-xs text-foreground">
                         {message.sender_name}
                       </span>
+                      {isOwn && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium">我</span>
+                      )}
                       <span className="text-[10px] text-muted-foreground font-mono">
                         {formatTime(message.send_time)}
                       </span>
@@ -351,17 +394,18 @@ const MessageArea = ({ messages, onSendMessage }) => {
                     <div className="text-xs md:text-sm text-foreground/90 leading-relaxed break-words">
                       {message.message_type === 'file' ? (
                         <div>
-                          {message.content && <p className="mb-1">{message.content}</p>}
+                          {message.content && <p className="mb-1">{renderTextWithLinks(message.content)}</p>}
                           {renderFileMessage(message)}
                         </div>
                       ) : (
-                        <p className="whitespace-pre-wrap">{message.content}</p>
+                        <p className="whitespace-pre-wrap">{renderTextWithLinks(message.content)}</p>
                       )}
                     </div>
                   </div>
                 </div>
               </motion.div>
-            ))}
+              )
+            })}
           </AnimatePresence>
 
           {messages.length === 0 && (
@@ -401,7 +445,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
               />
             </div>
             <div className="text-[11px] text-muted-foreground hidden sm:block">
-              支持直接粘贴截图 (<kbd className="px-1 py-0.2 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd>)
+              支持直接粘贴截图 (<kbd className="px-1 py-0.5 bg-muted rounded border text-[10px] font-mono">Ctrl + V</kbd>)
             </div>
           </div>
 
@@ -433,7 +477,7 @@ const MessageArea = ({ messages, onSendMessage }) => {
             <textarea
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
-              onKeyPress={handleKeyPress}
+              onKeyDown={handleKeyDown}
               onPaste={handleImagePaste}
               className="w-full bg-transparent border-none resize-none focus:outline-none text-xs md:text-sm text-foreground placeholder:text-muted-foreground/60 min-h-[50px] max-h-[120px] custom-scrollbar"
               placeholder="输入消息，按 Enter 发送，Shift + Enter 换行..."
@@ -466,7 +510,10 @@ const MessageArea = ({ messages, onSendMessage }) => {
                 className="px-3.5 py-1.5 bg-primary text-primary-foreground rounded-lg font-medium text-xs hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center space-x-1.5 shadow-sm"
               >
                 {uploading ? (
-                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>{uploadPercent > 0 ? `${uploadPercent}%` : '发送中'}</span>
+                  </>
                 ) : (
                   <>
                     <span>发送</span>

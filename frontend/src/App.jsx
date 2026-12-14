@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
-import { io } from 'socket.io-client'
 import Sidebar from './components/Sidebar'
 import MainContent from './components/MainContent'
 import ConnectionInfo from './components/ConnectionInfo'
@@ -11,6 +9,7 @@ import Settings from './components/Settings'
 import PasswordAuth from './components/PasswordAuth'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { SocketProvider } from './contexts/SocketContext'
+import { getAuthToken, clearAuthToken } from './utils/api'
 
 function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -64,17 +63,16 @@ function App() {
         setRefreshLockEnabled(data.refreshLockEnabled || false)
         
         if (data.passwordEnabled) {
-          // 检查是否已认证 - 使用sessionStorage确保每个窗口独立验证
-          const token = sessionStorage.getItem('lanshare_auth')
-          
-          // 如果启用了刷新锁定，则每次都需要重新验证
+          // 如果启用了刷新锁定，清除本地 token 并要求每次刷新重新验证
           if (data.refreshLockEnabled) {
+            clearAuthToken()
             setShowPasswordAuth(true)
             return
           }
-          
-          if (token === 'authenticated') {
-            // 验证token有效性 - 调用需要密码验证的API来确保认证有效
+
+          const token = getAuthToken()
+          if (token) {
+            // 调用受保护接口校验签名 token 有效性
             try {
               const verifyResponse = await fetch('/api/files', {
                 headers: {
@@ -84,13 +82,11 @@ function App() {
               if (verifyResponse.status === 200) {
                 setIsAuthenticated(true)
               } else {
-                // 认证失败，清除token并显示密码验证
-                sessionStorage.removeItem('lanshare_auth')
+                clearAuthToken()
                 setShowPasswordAuth(true)
               }
             } catch {
-              // 网络错误，清除token并显示密码验证
-              sessionStorage.removeItem('lanshare_auth')
+              clearAuthToken()
               setShowPasswordAuth(true)
             }
           } else {
@@ -120,15 +116,18 @@ function App() {
   const handleSetupComplete = () => {
     setShowSetup(false)
     setIsSetupComplete(true)
-    
-    // 设置完成后检查是否需要密码验证
-    setTimeout(async () => {
+
+    // 首次设置若已返回有效 token 或未启用密码，直接进入主界面，无需二次输入
+    if (getAuthToken()) {
+      setIsAuthenticated(true)
+      return
+    }
+
+    ;(async () => {
       try {
         const response = await fetch('/api/settings')
         const data = await response.json()
-        
         if (data.passwordEnabled) {
-          // 如果启用了密码，显示密码验证界面
           setShowPasswordAuth(true)
         } else {
           setIsAuthenticated(true)
@@ -137,7 +136,7 @@ function App() {
         console.error('设置完成后检查密码状态失败:', error)
         setIsAuthenticated(true)
       }
-    }, 500)
+    })()
   }
 
   const handleAuthenticated = () => {
@@ -147,9 +146,8 @@ function App() {
 
   return (
     <ThemeProvider>
-      <SocketProvider>
-        <Router>
-          <div className="flex h-screen bg-background text-foreground overflow-hidden">
+      <SocketProvider enabled={isSetupComplete && isAuthenticated}>
+        <div className="flex h-[100dvh] bg-background text-foreground overflow-hidden">
             {/* 首次设置向导 */}
           {showSetup && <FirstTimeSetup onComplete={handleSetupComplete} />}
           
@@ -227,14 +225,13 @@ function App() {
               </>
             )}
             
-            <Toaster 
-              position={isMobile ? "top-center" : "top-right"}
-              toastOptions={{
-                className: isMobile ? 'text-sm' : '',
-              }}
-            />
-          </div>
-        </Router>
+          <Toaster 
+            position={isMobile ? "top-center" : "top-right"}
+            toastOptions={{
+              className: isMobile ? 'text-sm' : '',
+            }}
+          />
+        </div>
       </SocketProvider>
     </ThemeProvider>
   )

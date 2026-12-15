@@ -1,0 +1,250 @@
+/* =========================================================
+ * Scoped Theme Surfaces: .ls-sunlit (暖阳便当) & .ls-aurora (曜石星云)
+ * Strictly scoped to wrapper containers so default classic UI stays 100% untouched.
+ * ========================================================= */
+
+/* Hover tooltips for icon-first desktop buttons */
+.ls-sunlit [data-tip],
+.ls-aurora [data-tip],
+.ls-aurora [data-tip-right] {
+  position: relative;
+}
+
+.ls-sunlit [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #1e1f23;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.14s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+  z-index: 40;
+}
+.ls-sunlit [data-tip]:hover::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.ls-aurora [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #1d2130;
+  color: #f3f5fa;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.14s ease;
+  z-index: 40;
+}
+.ls-aurora [data-tip]:hover::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.ls-aurora [data-tip-right]::after {
+  content: attr(data-tip-right);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  background: #1d2130;
+  color: #f3f5fa;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.14s ease;
+  z-index: 40;
+}
+.ls-aurora [data-tip-right]:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* =========================================================
+ * Scheme 1: 暖阳便当 · Sunlit Bento (.ls-sunlit)
+ * ========================================================= */
+.ls-sunlit {
+  height: 100vh;
+  height: 100dvh;
+  color: #1e1f23;
+  background:
+    radial-gradient(circle at 86% 24%, rgba(244, 226, 164, 0.95) 0%, rgba(247, 244, 232, 0.85) 38%, rgba(244, 243, 238, 1) 75%),
+    linear-gradient(125deg, #f4f3ee 0%, #f7f4e8 55%, #f4e2a4 100%);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ls-sunlit-card {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 26px;
+  box-shadow: 0 18px 45px -22px rgba(30, 31, 35, 0.16), 0 2px 8px -2px rgba(30, 31, 35, 0.04);
+}
+
+.ls-sunlit-pill-bar {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(30, 31, 35, 0.08);
+  box-shadow: 0 8px 24px -12px rgba(30, 31, 35, 0.12);
+}
+
+.ls-sunlit-stripe {
+  background: repeating-linear-gradient(
+    -52deg,
+    rgba(255, 255, 255, 0.85),
+    rgba(255, 255, 255, 0.85) 5px,
+    rgba(30, 31, 35, 0.08) 5px,
+    rgba(30, 31, 35, 0.08) 10px
+  );
+  border: 1px solid rgba(30, 31, 35, 0.08);
+}
+
+.ls-sunlit-stripe-footer {
+  background: repeating-linear-gradient(
+    -52deg,
+    transparent,
+    transparent 6px,
+    rgba(30, 31, 35, 0.05) 6px,
+    rgba(30, 31, 35, 0.05) 11px
+  );
+}
+
+.ls-sunlit-dark {
+  background: #1e1f23;
+  color: #ffffff;
+  border-radius: 26px;
+  box-shadow: 0 18px 45px -22px rgba(30, 31, 35, 0.28);
+}
+
+.ls-sunlit-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.ls-sunlit-dot.lit {
+  background: #fcd34d;
+  box-shadow: 0 0 8px rgba(252, 211, 77, 0.45);
+}
+
+.ls-sunlit .ls-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.ls-sunlit .ls-scroll::-webkit-scrollbar-thumb {
+  background: rgba(30, 31, 35, 0.16);
+  border-radius: 999px;
+}
+
+/* =========================================================
+ * Scheme 2: 曜石星云 · Obsidian Aurora (.ls-aurora)
+ * ========================================================= */
+.ls-aurora {
+  height: 100vh;
+  height: 100dvh;
+  color: #f3f5fa;
+  background:
+    radial-gradient(ellipse 65% 45% at 62% 28%, rgba(234, 179, 8, 0.08) 0%, transparent 60%),
+    radial-gradient(ellipse 55% 45% at 32% 18%, rgba(59, 130, 246, 0.11) 0%, transparent 60%),
+    #0a0b10;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ls-aurora-jewel-sm {
+  border: 1.5px solid transparent;
+  background:
+    radial-gradient(circle at 25% 20%, rgba(96, 165, 250, 0.18), rgba(14, 17, 26, 0.96) 72%) padding-box,
+    linear-gradient(135deg, rgba(96, 165, 250, 0.78), rgba(129, 140, 248, 0.52), rgba(250, 204, 21, 0.76)) border-box;
+  box-shadow: 0 0 18px rgba(99, 102, 241, 0.34), 0 0 10px rgba(250, 204, 21, 0.14);
+}
+
+.ls-aurora-jewel-lg {
+  border: 1.5px solid transparent;
+  background:
+    radial-gradient(circle at 28% 24%, rgba(96, 165, 250, 0.22), rgba(16, 19, 30, 0.96) 70%) padding-box,
+    linear-gradient(135deg, rgba(250, 204, 21, 0.85), rgba(129, 140, 248, 0.58), rgba(59, 130, 246, 0.85)) border-box;
+  box-shadow: 0 0 26px rgba(99, 102, 241, 0.36), 0 0 14px rgba(234, 179, 8, 0.2);
+}
+
+.ls-aurora-grad-pill {
+  background: linear-gradient(90deg, #60a5fa 0%, #a5b4fc 46%, #fde047 100%);
+  color: #0b0d14;
+  font-weight: 700;
+  box-shadow: 0 4px 14px -6px rgba(99, 102, 241, 0.5);
+}
+
+.ls-aurora-grad-text {
+  background: linear-gradient(90deg, #facc15 0%, #fde68a 38%, #93c5fd 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.ls-aurora-card {
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+.ls-aurora-card:hover {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(147, 197, 253, 0.35);
+}
+
+.ls-aurora-dock-wrap {
+  padding: 1.5px;
+  border-radius: 17px;
+  background: linear-gradient(90deg, #eab308 0%, #6366f1 52%, #3b82f6 100%);
+  box-shadow: 0 12px 36px -12px rgba(99, 102, 241, 0.38), 0 0 22px -10px rgba(234, 179, 8, 0.22);
+}
+
+.ls-aurora-dock-inner {
+  background: #10121a;
+  border-radius: 15.5px;
+  overflow: hidden;
+}
+
+.ls-aurora-send-btn {
+  background: linear-gradient(90deg, #60a5fa 0%, #a5b4fc 46%, #fde047 100%);
+  color: #0a0b10;
+  box-shadow: 0 4px 12px -4px rgba(99, 102, 241, 0.6);
+}
+
+.ls-aurora .ls-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.ls-aurora .ls-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+/* Hide scrollbars on horizontal channel strips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

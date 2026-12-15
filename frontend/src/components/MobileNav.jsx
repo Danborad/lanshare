@@ -4,9 +4,10 @@ import {
   Menu,
   Info,
   Moon,
-  Sun,
-  Zap
+  Sun
 } from 'lucide-react'
+import BrandLogo from './BrandLogo'
+import { ThemeStylePopoverButton } from './ThemeStyleSwitcher'
 import { useSocket } from '../contexts/SocketContext'
 import { useTheme } from '../contexts/ThemeContext'
 
@@ -28,8 +29,8 @@ const MobileNav = ({ onToggleSidebar, onToggleConnectionInfo }) => {
         </motion.button>
 
         <div className="flex items-center space-x-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-primary-foreground shadow-sm shadow-primary/20">
-            <Zap className="w-3.5 h-3.5 fill-current" />
+          <div className="w-6 h-6 rounded-md overflow-hidden flex items-center justify-center flex-shrink-0">
+            <BrandLogo className="w-6 h-6" />
           </div>
           <h1 className="font-bold text-sm text-foreground tracking-tight">LanShare</h1>
         </div>
@@ -45,6 +46,11 @@ const MobileNav = ({ onToggleSidebar, onToggleConnectionInfo }) => {
 
       {/* 右侧：主题与连接信息 */}
       <div className="flex items-center space-x-1">
+        <ThemeStylePopoverButton
+          align="bottom-right"
+          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+        />
+
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={toggleTheme}

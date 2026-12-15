@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Shield, Save, Eye, EyeOff, LogOut, X, KeyRound } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import { clearAuthToken, setAuthToken } from '../utils/api'
+import { ThemeStyleInlinePicker } from './ThemeStyleSwitcher'
 
 const Settings = ({ onClose }) => {
   const [password, setPassword] = useState('')
@@ -151,7 +152,7 @@ const Settings = ({ onClose }) => {
 
       if (modifyResponse.ok) {
         if (modifyData.token) {
-          setAuthToken(modifyData.token)
+          setAuthToken(modifyData.token, { persist: !refreshLockEnabled })
         }
         toast.success('密码已修改，其他设备需重新验证')
         setPassword('')
@@ -239,7 +240,7 @@ const Settings = ({ onClose }) => {
 
       if (response.ok) {
         if (isPasswordMode && data.token) {
-          setAuthToken(data.token)
+          setAuthToken(data.token, { persist: !refreshLockEnabled })
         } else if (!isPasswordMode) {
           clearAuthToken()
         }
@@ -292,7 +293,10 @@ const Settings = ({ onClose }) => {
           </button>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-5 max-h-[75vh] overflow-y-auto pr-1">
+          {/* 界面风格选择器 */}
+          <ThemeStyleInlinePicker />
+
           {/* 密码保护开关 */}
           <div className="p-3.5 rounded-xl bg-muted/30 border border-border/60">
             <label className="flex items-center justify-between cursor-pointer gap-3">
@@ -516,8 +520,8 @@ const Settings = ({ onClose }) => {
 
           {/* 提示信息 */}
           <div className="text-[11px] text-muted-foreground space-y-1 pt-1 border-t border-border/60">
-            <p>• 密码长度至少 4 位，修改密码后其他已登录设备将自动下线</p>
-            <p>• 所有安全设置将在局域网设备间实时生效</p>
+            <p>• 已认证浏览器默认免密重进，仅新设备或修改密码后需要重新验证</p>
+            <p>• 若在公共设备使用，建议开启「刷新立即锁定」或点击立即锁定退出</p>
           </div>
         </div>
       </motion.div>

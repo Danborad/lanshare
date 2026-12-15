@@ -1,19 +1,3 @@
-<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- 背景圆角矩形 -->
-  <rect width="128" height="128" rx="28" fill="#1d1d1f"/>
-  
-  <!-- WiFi信号图标 -->
-  <g transform="translate(64, 76)">
-    <!-- 最外层弧线 -->
-    <path d="M -36 -12 A 36 36 0 0 1 36 -12" stroke="#ffffff" stroke-width="8" stroke-linecap="round" fill="none"/>
-    
-    <!-- 中间层弧线 -->
-    <path d="M -24 0 A 24 24 0 0 1 24 0" stroke="#ffffff" stroke-width="8" stroke-linecap="round" fill="none"/>
-    
-    <!-- 内层弧线 -->
-    <path d="M -12 12 A 12 12 0 0 1 12 12" stroke="#ffffff" stroke-width="8" stroke-linecap="round" fill="none"/>
-    
-    <!-- 中心点 -->
-    <circle cx="0" cy="24" r="6" fill="#ffffff"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="128" height="128">
+  <path d="M852 0 172 0C77.408 0 0 77.408 0 172l0 680c0 94.592 77.408 172 172 172l680 0c94.592 0 172-77.408 172-172L1024 172C1024 77.408 946.592 0 852 0zM843.68 807.68c-113.344 37.344-334.656 110.016-376 120.32s-84 27.68-108-41.664c0 0-204-602.656-222.656-656S100.16 144.864 142.336 128c97.376-38.88 198.656-88.512 217.344-32 16.704 50.56 194.656 608 194.656 608s209.344-73.664 266.656-89.664 76.992-26.656 92 52S956.992 770.336 843.68 807.68z" fill="#000000"/>
 </svg>

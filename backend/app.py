@@ -47,7 +47,7 @@ connected_clients = set()
 connected_clients_lock = threading.Lock()
 
 AUTH_TOKEN_SALT = 'lanshare-auth-v1'
-AUTH_TOKEN_MAX_AGE = 7 * 24 * 3600  # 7天有效期
+AUTH_TOKEN_MAX_AGE = 365 * 24 * 3600  # 365天持久凭证（修改密码自动使旧设备失效）
 
 def is_dev_mode():
     return os.environ.get('FLASK_ENV') == 'development' or app.debug

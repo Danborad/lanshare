@@ -7,11 +7,14 @@ import MobileNav from './components/MobileNav'
 import FirstTimeSetup from './components/FirstTimeSetup'
 import Settings from './components/Settings'
 import PasswordAuth from './components/PasswordAuth'
-import { ThemeProvider } from './contexts/ThemeContext'
+import { ThemeProvider, useTheme } from './contexts/ThemeContext'
 import { SocketProvider } from './contexts/SocketContext'
+import SunlitLayout from './components/themes/SunlitLayout'
+import AuroraLayout from './components/themes/AuroraLayout'
 import { getAuthToken, clearAuthToken } from './utils/api'
 
-function App() {
+function AppShell() {
+  const { uiStyle } = useTheme()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [isConnectionInfoOpen, setIsConnectionInfoOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
@@ -104,6 +107,21 @@ function App() {
     checkSetupStatus()
   }, [])
 
+  // 监听令牌失效事件（例如其他设备修改密码），无需强刷页面即可平滑弹出验证
+  useEffect(() => {
+    const onAuthExpired = async () => {
+      try {
+        const response = await fetch('/api/settings')
+        const data = await response.json()
+        setRefreshLockEnabled(Boolean(data.refreshLockEnabled))
+      } catch {}
+      setIsAuthenticated(false)
+      setShowPasswordAuth(true)
+    }
+    window.addEventListener('lanshare-auth-expired', onAuthExpired)
+    return () => window.removeEventListener('lanshare-auth-expired', onAuthExpired)
+  }, [])
+
   // 移动端关闭侧边栏
   const closeSidebar = () => setIsSidebarOpen(false)
   const closeConnectionInfo = () => setIsConnectionInfoOpen(false)
@@ -145,14 +163,18 @@ function App() {
   }
 
   return (
-    <ThemeProvider>
       <SocketProvider enabled={isSetupComplete && isAuthenticated}>
         <div className="flex h-[100dvh] bg-background text-foreground overflow-hidden">
             {/* 首次设置向导 */}
           {showSetup && <FirstTimeSetup onComplete={handleSetupComplete} />}
           
           {/* 密码验证 */}
-          {showPasswordAuth && <PasswordAuth onAuthenticated={handleAuthenticated} />}
+          {showPasswordAuth && (
+            <PasswordAuth
+              refreshLockEnabled={refreshLockEnabled}
+              onAuthenticated={handleAuthenticated}
+            />
+          )}
           
           {/* 设置页面 */}
           {showSettings && (
@@ -163,6 +185,11 @@ function App() {
           
           {/* 主应用界面 */}
           {isSetupComplete && isAuthenticated && (
+            uiStyle === 'sunlit' ? (
+              <SunlitLayout onSettingsClick={() => setShowSettings(true)} />
+            ) : uiStyle === 'aurora' ? (
+              <AuroraLayout onSettingsClick={() => setShowSettings(true)} />
+            ) : (
               <>
                 {/* 桌面端侧边栏 */}
                 {!isMobile && <Sidebar onSettingsClick={() => setShowSettings(true)} />}
@@ -223,7 +250,8 @@ function App() {
                   </>
                 )}
               </>
-            )}
+            )
+          )}
             
           <Toaster 
             position={isMobile ? "top-center" : "top-right"}
@@ -233,6 +261,13 @@ function App() {
           />
         </div>
       </SocketProvider>
+  )
+}
+
+function App() {
+  return (
+    <ThemeProvider>
+      <AppShell />
     </ThemeProvider>
   )
 }

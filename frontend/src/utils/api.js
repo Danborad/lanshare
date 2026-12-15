@@ -5,17 +5,31 @@ const api = axios.create({
   timeout: 60000, // 增加到60秒支持大文件预览
 })
 
-// 获取认证token
+// 获取认证token（优先持久存储，兼容临时会话）
 export const getAuthToken = () => {
-  return sessionStorage.getItem('lanshare_auth')
+  try {
+    return localStorage.getItem('lanshare_auth') || sessionStorage.getItem('lanshare_auth')
+  } catch {
+    return null
+  }
 }
 
-// 设置认证token
-export const setAuthToken = (token) => {
-  if (token) {
-    sessionStorage.setItem('lanshare_auth', token)
-  } else {
-    sessionStorage.removeItem('lanshare_auth')
+// 设置认证token（默认持久化到当前浏览器，开启刷新锁定时仅存当前会话）
+export const setAuthToken = (token, { persist = true } = {}) => {
+  if (!token) {
+    clearAuthToken()
+    return
+  }
+  try {
+    if (persist) {
+      localStorage.setItem('lanshare_auth', token)
+      sessionStorage.removeItem('lanshare_auth')
+    } else {
+      sessionStorage.setItem('lanshare_auth', token)
+      localStorage.removeItem('lanshare_auth')
+    }
+  } catch {
+    // 忽略隐私模式下存储受限
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('lanshare-auth-changed'))
@@ -24,7 +38,12 @@ export const setAuthToken = (token) => {
 
 // 清除认证token
 export const clearAuthToken = () => {
-  sessionStorage.removeItem('lanshare_auth')
+  try {
+    localStorage.removeItem('lanshare_auth')
+    sessionStorage.removeItem('lanshare_auth')
+  } catch {
+    // 忽略存储访问异常
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('lanshare-auth-changed'))
   }
@@ -61,10 +80,12 @@ api.interceptors.response.use(
   (error) => {
     console.error('API Error:', error)
     
-    // 处理401未授权错误
+    // 处理401未授权错误（派发失效事件，避免无休止 reload 循环）
     if (error.response?.status === 401) {
       clearAuthToken()
-      window.location.reload() // 重新加载页面触发密码验证
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('lanshare-auth-expired'))
+      }
     }
     
     return Promise.reject(error.response?.data || error.message)

@@ -12,9 +12,10 @@ import {
   Check,
   XCircle,
   ExternalLink,
-  RefreshCw,
-  Zap
+  RefreshCw
 } from 'lucide-react'
+import BrandLogo from './BrandLogo'
+import { ThemeStylePopoverButton } from './ThemeStyleSwitcher'
 import { useTheme } from '../contexts/ThemeContext'
 import { useSocket } from '../contexts/SocketContext'
 import toast from 'react-hot-toast'
@@ -243,8 +244,8 @@ const Sidebar = ({ isMobile = false, onClose, onSettingsClick }) => {
       <div className="p-4 border-b border-border/70">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-primary-foreground shadow-sm shadow-primary/20">
-              <Zap className="w-4 h-4 fill-current" />
+            <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center flex-shrink-0">
+              <BrandLogo className="w-8 h-8" />
             </div>
             <div>
               <h1 className="font-bold text-sm text-foreground tracking-tight flex items-center gap-1.5">
@@ -444,6 +445,8 @@ const Sidebar = ({ isMobile = false, onClose, onSettingsClick }) => {
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
+
+            <ThemeStylePopoverButton align="top-left" />
 
             <button
               onClick={() => {

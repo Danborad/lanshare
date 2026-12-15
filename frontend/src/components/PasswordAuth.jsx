@@ -1,12 +1,14 @@
 import React, { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Lock, Eye, EyeOff, Zap } from 'lucide-react'
+import { Lock, Eye, EyeOff } from 'lucide-react'
+import BrandLogo from './BrandLogo'
 import { toast } from 'react-hot-toast'
 import { setAuthToken } from '../utils/api'
 
-const PasswordAuth = ({ onAuthenticated }) => {
+const PasswordAuth = ({ onAuthenticated, refreshLockEnabled = false }) => {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [rememberBrowser, setRememberBrowser] = useState(true)
   const [loading, setLoading] = useState(false)
 
   const handleSubmit = async (e) => {
@@ -31,7 +33,7 @@ const PasswordAuth = ({ onAuthenticated }) => {
 
       if (response.ok && data.valid) {
         if (data.token) {
-          setAuthToken(data.token)
+          setAuthToken(data.token, { persist: !refreshLockEnabled && rememberBrowser })
         }
         onAuthenticated()
         toast.success('验证成功')
@@ -64,7 +66,7 @@ const PasswordAuth = ({ onAuthenticated }) => {
               <Lock className="w-7 h-7" />
             </div>
             <div className="inline-flex items-center space-x-1.5 text-xs font-medium text-muted-foreground">
-              <Zap className="w-3.5 h-3.5 text-primary" />
+              <BrandLogo className="w-4 h-4 rounded-sm" />
               <span>LanShare 局域网互传</span>
             </div>
           </div>
@@ -97,6 +99,22 @@ const PasswordAuth = ({ onAuthenticated }) => {
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+
+            {!refreshLockEnabled ? (
+              <label className="flex items-center justify-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberBrowser}
+                  onChange={(e) => setRememberBrowser(e.target.checked)}
+                  className="rounded border-border text-primary focus:ring-primary/30 cursor-pointer"
+                />
+                <span>记住此浏览器（新设备访问仍需密码）</span>
+              </label>
+            ) : (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                已开启刷新锁定，本次登录仅当前页面有效
+              </p>
+            )}
 
             <motion.button
               whileHover={{ scale: 1.01 }}
